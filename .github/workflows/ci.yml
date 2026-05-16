@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint · Type-check · Test · Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Poetry
+        run: pipx install "poetry==1.8.3"
+
+      - name: Install dependencies
+        run: poetry install --with dev
+
+      - name: Lint
+        run: poetry run poe lint
+
+      - name: Type-check
+        run: poetry run poe typecheck
+
+      - name: Unit tests
+        run: poetry run poe test_unit
+
+      - name: Integration tests
+        run: poetry run poe test_integration
+
+      - name: Build Docker image (validate Dockerfile)
+        run: docker build -f infra/dockerfile/Dockerfile -t api:ci .

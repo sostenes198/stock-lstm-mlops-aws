@@ -1,0 +1,9 @@
+# Copy to backend_local_override.tf for local plan/validate without S3 backend.
+# This file is intentionally NOT named *_override.tf to avoid auto-loading.
+# In CI, use: terraform init -backend-config=backend.hcl
+
+terraform {
+  backend "local" {
+    path = ".terraform/local.tfstate"
+  }
+}

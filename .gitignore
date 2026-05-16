@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+*.egg-info/
+*.egg
+.venv/
+venv/
+env/
+.env
+.env.*
+
+# Poetry / requirements (gerados — não commitar)
+requirements*.txt
+
+# Coverage
+coverage/
+.coverage
+
+# pytest / mypy
+.pytest_cache/
+.mypy_cache/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.backup
+# local backend override — use backend_local.tf.example as template
+backend_override.tf
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# AWS local credentials (nunca commitar)
+.aws_credentials
+infra/terraform/aws/.aws_credentials

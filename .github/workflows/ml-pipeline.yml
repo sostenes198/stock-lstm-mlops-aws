@@ -1,0 +1,61 @@
+name: ML Pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_model:
+        description: "Approve and deploy the latest model package after the pipeline"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "0 6 * * 1"   # weekly — Monday 06:00 UTC
+
+concurrency:
+  group: ml-pipeline
+  cancel-in-progress: false
+
+jobs:
+  run-pipeline:
+    name: SageMaker Pipeline Run
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Poetry
+        run: pipx install "poetry==1.8.3"
+
+      # pipeline group brings the SageMaker SDK; main group brings boto3
+      - name: Install dependencies
+        run: poetry install --with pipeline
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.OIDC_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Run SageMaker Pipeline
+        run: poetry run poe ml_pipeline_run
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          SAGEMAKER_ROLE_ARN: ${{ secrets.SAGEMAKER_ROLE_ARN }}
+          MODEL_PACKAGE_GROUP: ${{ vars.MODEL_PACKAGE_GROUP }}
+          SAGEMAKER_ENDPOINT_NAME: ${{ vars.SAGEMAKER_ENDPOINT_NAME }}
+          S3_ARTIFACTS_BUCKET: ${{ vars.S3_ARTIFACTS_BUCKET }}
+
+      - name: Approve and deploy model
+        if: ${{ inputs.deploy_model }}
+        run: poetry run poe ml_deploy_model
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          SAGEMAKER_ROLE_ARN: ${{ secrets.SAGEMAKER_ROLE_ARN }}
+          MODEL_PACKAGE_GROUP: ${{ vars.MODEL_PACKAGE_GROUP }}
+          SAGEMAKER_ENDPOINT_NAME: ${{ vars.SAGEMAKER_ENDPOINT_NAME }}
