@@ -1,30 +1,26 @@
 from __future__ import annotations
 
-import datetime
-from unittest.mock import MagicMock
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.errors import register_handlers
 from api.routes import create_router
 from AppBuilder import AppBuilder
-from assets.fakers.StockPriceSeriesFaker import StockPriceSeriesFaker
-from assets.mocks.SageMakerEndpointClientMock import SageMakerEndpointClientMock
+from assets.mocks.ModelClientMock import ModelClientMock
 from assets.mocks.YFinanceClientMock import YFinanceClientMock
-from domain.stock_prediction import DateRange, PricePrediction, Ticker
-from shared.errors import EndpointUnavailableError, TickerNotFoundError
+from domain.stock_prediction import DateRange, StockPriceSeries, Ticker
+from shared.errors import ModelUnavailableError, TickerNotFoundError
 
 
 def _make_client(
     predicted_value: float = 152.0,
-    sagemaker_status: str = "InService",
-    series: object = None,
+    model_status: str = "Loaded",
+    series: StockPriceSeries | None = None,
 ) -> TestClient:
     builder = AppBuilder().override_instances(
         yfinance_client=YFinanceClientMock(series=series),
-        sagemaker_client=SageMakerEndpointClientMock(predicted_value=predicted_value, status=sagemaker_status),
+        model_client=ModelClientMock(predicted_value=predicted_value, status=model_status),
     )
     app = FastAPI()
     register_handlers(app)
@@ -40,21 +36,19 @@ class TestHealthEndpoint:
 
 
 class TestHealthModelEndpoint:
-    def test_returns_endpoint_status(self) -> None:
-        resp = _make_client(sagemaker_status="InService").get("/api/v1/health/model")
+    def test_returns_model_status(self) -> None:
+        resp = _make_client(model_status="Loaded").get("/api/v1/health/model")
         assert resp.status_code == 200
-        assert resp.json()["status"] == "InService"
+        assert resp.json()["status"] == "Loaded"
 
-    def test_503_when_endpoint_unavailable(self) -> None:
-        mock_sm = SageMakerEndpointClientMock()
-
-        class _Broken(SageMakerEndpointClientMock):
+    def test_503_when_model_unavailable(self) -> None:
+        class _Broken(ModelClientMock):
             def endpoint_status(self) -> str:
-                raise EndpointUnavailableError("down")
+                raise ModelUnavailableError("model not found")
 
         builder = AppBuilder().override_instances(
             yfinance_client=YFinanceClientMock(),
-            sagemaker_client=_Broken(),
+            model_client=_Broken(),
         )
         app = FastAPI()
         register_handlers(app)
@@ -78,12 +72,12 @@ class TestPredictEndpoint:
 
     def test_404_when_ticker_not_found(self) -> None:
         class _NotFound(YFinanceClientMock):
-            def get_history(self, ticker: Ticker, date_range: DateRange) -> object:
+            def get_history(self, ticker: Ticker, date_range: DateRange) -> StockPriceSeries:
                 raise TickerNotFoundError(str(ticker))
 
         builder = AppBuilder().override_instances(
             yfinance_client=_NotFound(),
-            sagemaker_client=SageMakerEndpointClientMock(),
+            model_client=ModelClientMock(),
         )
         app = FastAPI()
         register_handlers(app)

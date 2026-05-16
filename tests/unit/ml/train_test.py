@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import tempfile
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 
@@ -25,7 +25,7 @@ class TestRunTrain:
             self._write_data(data_dir, lookback=10)
 
             with patch("ml.train.build_lstm_model", mock_build):
-                from ml.train import run_train
+                from ml.train import run_train  # noqa: PLC0415
                 run_train(data_dir=data_dir, model_dir=model_dir, hp_dict={"lookback": "10"})
 
             mock_model.save.assert_called_once_with(os.path.join(model_dir, "model.keras"))
@@ -40,7 +40,7 @@ class TestRunTrain:
             self._write_data(data_dir, lookback=10)
 
             with patch("ml.train.build_lstm_model", mock_build):
-                from ml.train import run_train
+                from ml.train import run_train  # noqa: PLC0415
                 run_train(data_dir=data_dir, model_dir=model_dir, hp_dict={"lookback": "10"})
 
             fit_call = mock_model.fit.call_args
@@ -59,7 +59,7 @@ class TestRunTrain:
             open(scaler_path, "w").close()
 
             with patch("ml.train.build_lstm_model", mock_build):
-                from ml.train import run_train
+                from ml.train import run_train  # noqa: PLC0415
                 run_train(data_dir=data_dir, model_dir=model_dir, hp_dict={"lookback": "10"})
 
             assert os.path.exists(os.path.join(model_dir, "scaler.joblib"))
@@ -74,7 +74,7 @@ class TestRunTrain:
             self._write_data(data_dir, lookback=10)
 
             with patch("ml.train.build_lstm_model", mock_build):
-                from ml.train import run_train
+                from ml.train import run_train  # noqa: PLC0415
                 run_train(data_dir=data_dir, model_dir=model_dir, hp_dict={"lookback": "10"})
 
     def test_passes_hyperparameters_to_build(self) -> None:
@@ -87,7 +87,7 @@ class TestRunTrain:
             self._write_data(data_dir, lookback=10)
 
             with patch("ml.train.build_lstm_model", mock_build):
-                from ml.train import run_train
+                from ml.train import run_train  # noqa: PLC0415
                 run_train(data_dir=data_dir, model_dir=model_dir, hp_dict={"units": "128", "lookback": "10"})
 
             hp_used = mock_build.call_args[0][0]
@@ -102,9 +102,8 @@ class TestRunTrain:
             model_dir = os.path.join(tmpdir, "model")
             self._write_data(data_dir, lookback=10)
 
-            with patch("ml.train.build_lstm_model", mock_build):
-                with patch("ml.train.os.path.dirname", return_value="/nonexistent"):
-                    from ml.train import run_train
-                    run_train(data_dir=data_dir, model_dir=model_dir, hp_dict={"lookback": "10"})
+            with patch("ml.train.build_lstm_model", mock_build), patch("ml.train.os.path.dirname", return_value="/nonexistent"):
+                from ml.train import run_train  # noqa: PLC0415
+                run_train(data_dir=data_dir, model_dir=model_dir, hp_dict={"lookback": "10"})
 
             assert not os.path.exists(os.path.join(model_dir, "inference.py"))

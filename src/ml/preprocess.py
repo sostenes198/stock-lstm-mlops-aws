@@ -47,12 +47,12 @@ def run_preprocess(
     horizon: int,
     output_dir: str,
 ) -> None:
-    import joblib
-    import numpy as np
-    import yfinance as yf
-    from sklearn.preprocessing import MinMaxScaler
+    import joblib  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+    import yfinance as yf  # noqa: PLC0415
+    from sklearn.preprocessing import MinMaxScaler  # noqa: PLC0415
 
-    df = yf.download(ticker, start=start, end=end, progress=False, auto_adjust=True)
+    df = yf.Ticker(ticker).history(start=start, end=end, auto_adjust=True)
     if df.empty:
         raise ValueError(f"No data returned for ticker {ticker}")
 
@@ -80,6 +80,15 @@ def run_preprocess(
 
 
 if __name__ == "__main__":
+    import subprocess
+    import sys
+
+    subprocess.check_call([
+        sys.executable, "-m", "pip", "install",
+        "pandas==2.2.3",
+        "yfinance>=0.2.40,<0.3.0",
+    ])
+
     import argparse
 
     parser = argparse.ArgumentParser()

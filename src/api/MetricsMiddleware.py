@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import time
-from typing import Any, Callable, Coroutine
+from typing import Any
+from collections.abc import Awaitable, Callable
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -26,7 +28,7 @@ class MetricsMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self,
         request: Request,
-        call_next: Callable[[Request], Coroutine[Any, Any, Response]],
+        call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         start = time.monotonic()
         response = await call_next(request)
@@ -41,7 +43,7 @@ class MetricsMiddleware(BaseHTTPMiddleware):
         )
 
         if self._cw is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._cw.put_metric_data(
                     Namespace=self._namespace,
                     MetricData=[
@@ -57,7 +59,5 @@ class MetricsMiddleware(BaseHTTPMiddleware):
                         }
                     ],
                 )
-            except Exception:
-                pass
 
         return response

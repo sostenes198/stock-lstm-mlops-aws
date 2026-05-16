@@ -18,7 +18,7 @@ class YFinanceClient:
         if df.empty:
             raise TickerNotFoundError(f"No price data found for ticker {ticker.symbol!r}")
 
-        prices = [ClosePrice(float(v)) for v in df["Close"].dropna()]
+        prices = [ClosePrice(float(v)) for v in df["Close"].squeeze().dropna()]
         if not prices:
             raise TickerNotFoundError(f"All Close prices are NaN for ticker {ticker.symbol!r}")
 

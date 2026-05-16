@@ -6,9 +6,13 @@ from settings import Settings
 
 
 class TestSettings:
-    def test_default_endpoint_name(self) -> None:
+    def test_default_model_version(self) -> None:
         settings = Settings()
-        assert settings.sagemaker_endpoint_name == "challenge-4-endpoint"
+        assert settings.model_version == "v1"
+
+    def test_default_model_backend(self) -> None:
+        settings = Settings()
+        assert settings.model_backend == "local"
 
     def test_default_region(self) -> None:
         settings = Settings()
@@ -22,13 +26,20 @@ class TestSettings:
         settings = Settings()
         assert settings.lookback == 60
 
-    def test_endpoint_name_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # arrange
-        monkeypatch.setenv("SAGEMAKER_ENDPOINT_NAME", "my-custom-endpoint")
-        # act
+    def test_model_version_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("MODEL_VERSION", "v42")
         settings = Settings()
-        # assert
-        assert settings.sagemaker_endpoint_name == "my-custom-endpoint"
+        assert settings.model_version == "v42"
+
+    def test_model_backend_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("MODEL_BACKEND", "s3")
+        settings = Settings()
+        assert settings.model_backend == "s3"
+
+    def test_model_bucket_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("MODEL_BUCKET", "my-bucket")
+        settings = Settings()
+        assert settings.model_bucket == "my-bucket"
 
     def test_region_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("AWS_REGION", "us-west-2")

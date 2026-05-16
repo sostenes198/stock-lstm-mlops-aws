@@ -5,6 +5,7 @@ on:
     branches: ["**"]
   pull_request:
     branches: ["**"]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -23,7 +24,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Poetry
-        run: pipx install "poetry==1.8.3"
+        run: pipx install "poetry==2.3.2"
 
       - name: Install dependencies
         run: poetry install --with dev

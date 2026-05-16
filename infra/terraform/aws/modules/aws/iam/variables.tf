@@ -20,22 +20,12 @@ variable "github_repo" {
 
 variable "s3_data_arn" {
   type        = string
-  description = "ARN of the data S3 bucket."
+  description = "ARN of the data S3 bucket (used for model storage)."
 }
 
 variable "s3_artifacts_arn" {
   type        = string
   description = "ARN of the artifacts S3 bucket."
-}
-
-variable "s3_datacapture_arn" {
-  type        = string
-  description = "ARN of the datacapture S3 bucket."
-}
-
-variable "s3_monitor_arn" {
-  type        = string
-  description = "ARN of the monitor S3 bucket."
 }
 
 variable "ecr_repository_arn" {

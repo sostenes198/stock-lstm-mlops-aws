@@ -6,8 +6,8 @@ from typing import Any
 
 
 def model_fn(model_dir: str) -> tuple[Any, Any]:
-    import joblib
-    import tensorflow as tf
+    import joblib  # noqa: PLC0415
+    import tensorflow as tf  # noqa: PLC0415
 
     model = tf.keras.models.load_model(os.path.join(model_dir, "model.keras"))
     scaler = joblib.load(os.path.join(model_dir, "scaler.joblib"))
@@ -22,7 +22,7 @@ def input_fn(request_body: str, content_type: str = "application/json") -> list[
 
 
 def predict_fn(instances: list[list[float]], model_and_scaler: tuple[Any, Any]) -> list[list[float]]:
-    import numpy as np
+    import numpy as np  # noqa: PLC0415
 
     model, scaler = model_and_scaler
     results: list[list[float]] = []

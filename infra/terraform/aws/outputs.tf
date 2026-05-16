@@ -3,16 +3,6 @@ output "alb_dns_name" {
   value       = module.ecs.alb_dns_name
 }
 
-output "sagemaker_endpoint_name" {
-  description = "Name of the SageMaker real-time endpoint."
-  value       = module.sagemaker.endpoint_name
-}
-
-output "model_package_group_name" {
-  description = "Name of the SageMaker Model Package Group."
-  value       = module.sagemaker.model_package_group_name
-}
-
 output "ecr_repository_url" {
   description = "ECR repository URL for the API image."
   value       = module.ecr.repository_url
@@ -33,13 +23,8 @@ output "github_oidc_role_arn" {
   value       = module.iam.github_oidc_role_arn
 }
 
-output "sagemaker_role_arn" {
-  description = "ARN of the SageMaker execution role."
-  value       = module.iam.sagemaker_role_arn
-}
-
 output "data_bucket_name" {
-  description = "Name of the S3 data bucket."
+  description = "Name of the S3 data bucket (also used for model artefacts)."
   value       = module.s3.data_bucket_name
 }
 

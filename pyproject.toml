@@ -10,21 +10,18 @@ dependencies = [
     "boto3 (>=1.35.0,<2.0.0)",
     "pydantic (>=2.9.0,<3.0.0)",
     "pydantic-settings (>=2.5.0,<3.0.0)",
+    "tensorflow-cpu (>=2.16,<2.18)",
+    "scikit-learn (>=1.5,<2.0)",
+    "joblib (>=1.4,<2.0)",
 ]
 
 [tool.poetry]
 package-mode = false
 
 [tool.poetry.group.ml.dependencies]
-tensorflow-cpu = ">=2.16,<2.18"
-scikit-learn = ">=1.5,<2.0"
 pandas = ">=2.2,<3.0"
 numpy = ">=1.26,<2.0"
 yfinance = ">=0.2.40,<0.3.0"
-joblib = ">=1.4,<2.0"
-
-[tool.poetry.group.pipeline.dependencies]
-sagemaker = ">=2.230.0,<3.0.0"
 
 [tool.poetry.group.dev.dependencies]
 mypy = "1.18.1"
@@ -43,8 +40,8 @@ faker = "37.8.0"
 httpx = ">=0.28.1,<0.29.0"
 asgi-lifespan = "2.1.0"
 respx = "0.22.0"
-moto = { extras = ["sagemaker", "s3"], version = ">=5.0,<6.0" }
-boto3-stubs = { extras = ["sagemaker-runtime", "sagemaker", "s3", "cloudwatch"], version = "*" }
+moto = { extras = ["s3"], version = ">=5.0,<6.0" }
+boto3-stubs = { extras = ["s3", "cloudwatch"], version = "*" }
 filelock = "3.19.1"
 
 [build-system]
@@ -62,7 +59,7 @@ preview = false
 # ------------------------------------------------------------------------------
 
 [tool.ruff]
-line-length = 120
+line-length = 150
 target-version = "py312"
 src = ["src", "tests"]
 
@@ -98,8 +95,8 @@ pretty = true
 
 [[tool.mypy.overrides]]
 module = [
+    "uvicorn.*",
     "yfinance.*",
-    "sagemaker.*",
     "sklearn.*",
     "tensorflow.*",
     "keras.*",
@@ -164,10 +161,9 @@ output = "coverage/coverage_xml"
 
 [tool.poe.tasks]
 # --- exports ---
-export_requirements_api      = { cmd = "poetry export -f requirements.txt --without-hashes -o requirements.txt" }
-export_requirements_ml       = { cmd = "poetry export -f requirements.txt --without-hashes --only ml -o requirements-ml.txt" }
-export_requirements_pipeline = { cmd = "poetry export -f requirements.txt --without-hashes --only pipeline -o requirements-pipeline.txt" }
-export_requirements_all      = { cmd = "poetry export -f requirements.txt --without-hashes --with dev,ml,pipeline -o requirements-all.txt" }
+export_requirements_api = { cmd = "poetry export -f requirements.txt --without-hashes -o requirements.txt" }
+export_requirements_ml  = { cmd = "poetry export -f requirements.txt --without-hashes --only ml -o requirements-ml.txt" }
+export_requirements_all = { cmd = "poetry export -f requirements.txt --without-hashes --with dev,ml -o requirements-all.txt" }
 
 # --- dev ---
 clean_coverage         = { cmd = "python -c \"import shutil, pathlib; p=pathlib.Path('coverage'); shutil.rmtree(p, ignore_errors=True)\"" }
@@ -195,6 +191,4 @@ pre_commit       = { sequence = ["fmt", "lint", "typecheck", "audit"] }
 
 # --- ml ---
 # PYTHONPATH=src so that `from ml.X import` and `from shared.X import` resolve correctly
-ml_pipeline_run  = { cmd = "python -m scripts.run_pipeline",    env = { PYTHONPATH = "src" } }
-ml_deploy_model  = { cmd = "python -m scripts.deploy_model",    env = { PYTHONPATH = "src" } }
-ml_baseline      = { cmd = "python -m scripts.create_baseline", env = { PYTHONPATH = "src" } }
+ml_local_run = { cmd = "python -m scripts.run_local_pipeline", env = { PYTHONPATH = "src" } }

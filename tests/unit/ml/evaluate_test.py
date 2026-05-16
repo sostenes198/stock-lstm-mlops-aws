@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import tempfile
 from unittest.mock import MagicMock, patch
@@ -9,7 +8,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 
-from ml.evaluate import mae, mape, rmse, run_evaluate
+from ml.evaluate import mae, mape, rmse
 
 
 class TestMae:
@@ -71,8 +70,8 @@ class TestRunEvaluate:
             self._write_test_data(data_dir)
 
             with patch.dict("sys.modules", {"tensorflow": mock_tf}):
-                from ml.evaluate import run_evaluate
-                metrics = run_evaluate(model_dir=model_dir, data_dir=data_dir, output_dir=out_dir)
+                from ml.evaluate import run_evaluate  # noqa: PLC0415
+                run_evaluate(model_dir=model_dir, data_dir=data_dir, output_dir=out_dir)
 
             eval_path = os.path.join(out_dir, "evaluation.json")
             assert os.path.exists(eval_path)
@@ -98,7 +97,7 @@ class TestRunEvaluate:
             self._write_test_data(data_dir)
 
             with patch.dict("sys.modules", {"tensorflow": mock_tf}):
-                from ml.evaluate import run_evaluate
+                from ml.evaluate import run_evaluate  # noqa: PLC0415
                 metrics = run_evaluate(model_dir=model_dir, data_dir=data_dir, output_dir=out_dir)
 
             assert isinstance(metrics["mae"], float)
@@ -120,7 +119,7 @@ class TestRunEvaluate:
             self._write_test_data(data_dir, n=10)
 
             with patch.dict("sys.modules", {"tensorflow": mock_tf}):
-                from ml.evaluate import run_evaluate
+                from ml.evaluate import run_evaluate  # noqa: PLC0415
                 metrics = run_evaluate(model_dir=model_dir, data_dir=data_dir, output_dir=out_dir)
 
             assert metrics["mae"] == pytest.approx(0.0, abs=1e-6)

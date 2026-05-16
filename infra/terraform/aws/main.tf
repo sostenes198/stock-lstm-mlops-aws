@@ -62,58 +62,37 @@ module "iam" {
   github_repo        = var.github_repo
   s3_data_arn        = module.s3.data_bucket_arn
   s3_artifacts_arn   = module.s3.artifacts_bucket_arn
-  s3_datacapture_arn = module.s3.datacapture_bucket_arn
-  s3_monitor_arn     = module.s3.monitor_bucket_arn
   ecr_repository_arn = module.ecr.repository_arn
 }
 
-# ── SageMaker (depends on IAM, S3) ───────────────────────────────────────────
-
-module "sagemaker" {
-  source = "./modules/aws/sagemaker"
-
-  prefix              = local.prefix
-  sagemaker_role_arn  = module.iam.sagemaker_role_arn
-  datacapture_bucket  = module.s3.datacapture_bucket_name
-  model_package_group = var.model_package_group
-  endpoint_name       = var.sagemaker_endpoint_name
-  instance_type       = var.sagemaker_instance_type
-  create_endpoint     = var.create_endpoint
-  model_name          = var.model_name
-}
-
-# ── ECS (depends on VPC, ECR, IAM, SageMaker) ────────────────────────────────
+# ── ECS (depends on VPC, ECR, IAM) ───────────────────────────────────────────
 
 module "ecs" {
   source = "./modules/aws/ecs"
 
-  prefix                  = local.prefix
-  aws_region              = var.aws_region
-  vpc_id                  = module.vpc.vpc_id
-  public_subnet_ids       = module.vpc.public_subnet_ids
-  ecr_image_uri           = "${module.ecr.repository_url}:${var.ecr_image_tag}"
-  ecs_task_role_arn       = module.iam.ecs_task_role_arn
-  ecs_execution_role_arn  = module.iam.ecs_execution_role_arn
-  sagemaker_endpoint_name = module.sagemaker.endpoint_name
-  log_level               = var.log_level
+  prefix                 = local.prefix
+  aws_region             = var.aws_region
+  vpc_id                 = module.vpc.vpc_id
+  public_subnet_ids      = module.vpc.public_subnet_ids
+  ecr_image_uri          = "${module.ecr.repository_url}:${var.ecr_image_tag}"
+  ecs_task_role_arn      = module.iam.ecs_task_role_arn
+  ecs_execution_role_arn = module.iam.ecs_execution_role_arn
+  model_version          = var.model_version
+  model_backend          = var.model_backend
+  model_bucket           = module.s3.data_bucket_name
+  log_level              = var.log_level
 }
 
-# ── Monitoring (depends on ECS, SageMaker, S3, IAM) ──────────────────────────
+# ── Monitoring (depends on ECS, S3) ──────────────────────────────────────────
 
 module "monitoring" {
   source = "./modules/aws/monitoring"
 
-  prefix                     = local.prefix
-  aws_region                 = var.aws_region
-  alarm_email                = var.alarm_email
-  ecs_cluster_name           = module.ecs.cluster_name
-  ecs_service_name           = module.ecs.service_name
-  sagemaker_endpoint_name    = module.sagemaker.endpoint_name
-  alb_arn_suffix             = module.ecs.alb_arn_suffix
-  target_group_arn_suffix    = module.ecs.target_group_arn_suffix
-  monitor_bucket_name        = module.s3.monitor_bucket_name
-  datacapture_bucket_name    = module.s3.datacapture_bucket_name
-  sagemaker_role_arn         = module.iam.sagemaker_role_arn
-  create_monitoring_schedule  = var.create_monitoring_schedule
-  monitor_schedule_expression = var.monitor_schedule_expression
+  prefix                  = local.prefix
+  aws_region              = var.aws_region
+  alarm_email             = var.alarm_email
+  ecs_cluster_name        = module.ecs.cluster_name
+  ecs_service_name        = module.ecs.service_name
+  alb_arn_suffix          = module.ecs.alb_arn_suffix
+  target_group_arn_suffix = module.ecs.target_group_arn_suffix
 }

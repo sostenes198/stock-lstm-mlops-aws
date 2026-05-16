@@ -6,16 +6,16 @@ import os
 
 
 def mae(y_true: list[float], y_pred: list[float]) -> float:
-    return sum(abs(t - p) for t, p in zip(y_true, y_pred)) / len(y_true)
+    return sum(abs(t - p) for t, p in zip(y_true, y_pred, strict=False)) / len(y_true)
 
 
 def rmse(y_true: list[float], y_pred: list[float]) -> float:
-    return math.sqrt(sum((t - p) ** 2 for t, p in zip(y_true, y_pred)) / len(y_true))
+    return math.sqrt(sum((t - p) ** 2 for t, p in zip(y_true, y_pred, strict=False)) / len(y_true))
 
 
 def mape(y_true: list[float], y_pred: list[float]) -> float:
     return (
-        sum(abs((t - p) / t) for t, p in zip(y_true, y_pred) if t != 0)
+        sum(abs((t - p) / t) for t, p in zip(y_true, y_pred, strict=False) if t != 0)
         / len(y_true)
         * 100
     )
@@ -26,9 +26,9 @@ def run_evaluate(
     data_dir: str,
     output_dir: str,
 ) -> dict[str, float]:
-    import numpy as np
+    import numpy as np  # noqa: PLC0415
 
-    import tensorflow as tf  # noqa: F401 — needed to load .keras
+    import tensorflow as tf  # noqa: F401,PLC0415
 
     model = tf.keras.models.load_model(os.path.join(model_dir, "model.keras"))
 

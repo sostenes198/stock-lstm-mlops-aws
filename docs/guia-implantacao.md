@@ -1,6 +1,6 @@
 # Guia de Implantação em Produção — Do Zero ao Ar
 
-Este guia cobre **tudo** que precisa ser feito uma única vez para ter o projeto rodando na AWS com CI/CD ativo.  
+Este guia cobre **tudo** que precisa ser feito para ter o projeto rodando na AWS com CI/CD ativo.  
 Siga as fases em ordem. Cada fase tem um critério de "pronto" antes de avançar.
 
 ---
@@ -14,16 +14,20 @@ Siga as fases em ordem. Cada fase tem um critério de "pronto" antes de avançar
 [D] terraform apply — provisiona toda a infra
 [E] GitHub — secrets, variables, permissão extra
 [F] Primeiro push → CI verde + imagem no ECR
-[G] Pipeline de ML → modelo treinado no Registry
-[H] Deploy do modelo → SageMaker Endpoint InService
-[I] Baseline do Model Monitor
-[J] Habilitar monitoring schedule
-[K] Verificação final (smoke test)
-[L] Gravar o vídeo
-[M] Teardown (após o vídeo)
+[G] Treinamento local → modelo publicado no S3
+[H] Verificação final (smoke test)
+[I] Teardown (após o vídeo)
+[J] Roteiro de limpeza completa / Terraform destroy
 ```
 
-Tempo estimado: **2–3 horas** (excluindo o tempo de treino da pipeline, ~30 min).
+Tempo estimado: **1,5–2,5 horas** (excluindo o tempo de treino local, ~10–30 min dependendo da máquina).
+
+### Arquitetura de carga do modelo
+
+| Ambiente    | `MODEL_BACKEND` | De onde carrega                                         |
+|-------------|-----------------|---------------------------------------------------------|
+| Local (dev) | `local`         | `models/{MODEL_VERSION}/model.keras`                    |
+| ECS (prod)  | `s3`            | `s3://{DATA_BUCKET}/models/{MODEL_VERSION}/model.keras` |
 
 ---
 
@@ -47,9 +51,6 @@ pip install pipx && pipx install poetry
 
 # Docker Desktop
 # → https://www.docker.com/products/docker-desktop/
-
-# Git (se ainda não tiver)
-# → https://git-scm.com/downloads
 ```
 
 **Verifique:**
@@ -72,10 +73,9 @@ docker --version      # >= 24
 ### B.1 — Criar o usuário no console AWS
 
 1. Acesse **IAM → Users → Create user**
-2. Nome: `challenge-4-bootstrap`
+2. Nome: `challenge-4-deeplearning-ia`
 3. **Não** habilite acesso ao console AWS
 4. Em _Permissions_: **Attach policies directly** → `AdministratorAccess`
-   > Para um projeto real usaríamos uma política restrita. Para este desafio, AdministratorAccess agiliza o processo.
 5. Clique em **Create user**
 
 ### B.2 — Criar chaves de acesso
@@ -88,22 +88,25 @@ docker --version      # >= 24
 ### B.3 — Configurar o AWS CLI localmente
 
 ```bash
-aws configure --profile challenge-4
+aws configure --profile challenge-4-deeplearning-ia
 # AWS Access Key ID:     <Access key ID copiado>
 # AWS Secret Access Key: <Secret access key copiado>
 # Default region name:   us-east-1
 # Default output format: json
 
 # Testar
-aws sts get-caller-identity --profile challenge-4
-# Deve retornar: { "Account": "123456789012", "Arn": "arn:aws:iam::...:user/challenge-4-bootstrap" }
+aws sts get-caller-identity --profile challenge-4-deeplearning-ia
+# Deve retornar: { "Account": "...", "Arn": "arn:aws:iam::...:user/challenge-4-deeplearning-ia" }
 ```
 
 Exporte o perfil para a sessão atual:
 
 ```bash
-export AWS_PROFILE=challenge-4
-# (Windows PowerShell: $env:AWS_PROFILE = "challenge-4")
+# Linux/macOS
+export AWS_PROFILE=challenge-4-deeplearning-ia
+
+# Windows PowerShell
+$env:AWS_PROFILE = "challenge-4-deeplearning-ia"
 ```
 
 ---
@@ -113,23 +116,23 @@ export AWS_PROFILE=challenge-4
 O Terraform precisa de um bucket S3 para armazenar o estado. Crie-o **antes** do `terraform apply`:
 
 ```bash
-# Escolha um nome único (globalmente) para o bucket
-export TF_STATE_BUCKET="challenge-4-tfstate-$(aws sts get-caller-identity --query Account --output text)"
+TF_STATE_BUCKET="challenge-4-deeplearning-ia-tfstate-$(aws sts get-caller-identity --query Account --output text --profile challenge-4-deeplearning-ia)"
 
 aws s3api create-bucket \
   --bucket "$TF_STATE_BUCKET" \
-  --region us-east-1
+  --region us-east-1 \
+  --profile challenge-4-deeplearning-ia
 
-# Habilitar versionamento (obrigatório para uso seguro do Terraform)
 aws s3api put-bucket-versioning \
   --bucket "$TF_STATE_BUCKET" \
-  --versioning-configuration Status=Enabled
+  --versioning-configuration Status=Enabled \
+  --profile challenge-4-deeplearning-ia
 
-# Bloquear acesso público
 aws s3api put-public-access-block \
   --bucket "$TF_STATE_BUCKET" \
   --public-access-block-configuration \
-    "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+    "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true" \
+  --profile challenge-4-deeplearning-ia
 
 echo "Bucket de estado criado: $TF_STATE_BUCKET"
 ```
@@ -141,7 +144,7 @@ echo "Bucket de estado criado: $TF_STATE_BUCKET"
 ### D.1 — Clonar e instalar dependências
 
 ```bash
-git clone https://github.com/<sua-org>/challenge-4-deeplearning-ia.git
+git clone https://github.com/Pos-Tech-Fiap-ML-Engineering/challenge-4-deeplearning-ia.git
 cd challenge-4-deeplearning-ia
 
 # Instalar dependências de dev (lint, testes)
@@ -169,44 +172,30 @@ terraform init \
   -backend-config="region=us-east-1"
 ```
 
-### D.4 — Planejar
+### D.4 — Aplicar
 
 ```bash
-terraform plan \
-  -var="github_org=<sua-org-no-github>" \
+terraform apply \
+  -var="aws_region=us-east-1" \
+  -var="github_org=Pos-Tech-Fiap-ML-Engineering" \
   -var="github_repo=challenge-4-deeplearning-ia" \
-  -var="alarm_email=<seu-email>"
-```
-
-Leia o plano. Você deve ver ~40–50 recursos a criar (VPC, subnets, ECS, ECR, SageMaker, S3, IAM, CloudWatch...).
-
-### D.5 — Aplicar
-
-```bash
-terraform apply -auto-approve \
-  -var="github_org=<sua-org-no-github>" \
-  -var="github_repo=challenge-4-deeplearning-ia" \
-  -var="alarm_email=<seu-email>"
+  -var="model_version=v1" \
+  -var="alarm_email=sostenes198br@hotmail.com" \
+  -auto-approve
 
 # Aguardar ~3–5 minutos
 ```
 
-### D.6 — Capturar os outputs
+### D.5 — Capturar os outputs
 
 ```bash
-terraform output -json > /tmp/tf-outputs.json
-cat /tmp/tf-outputs.json
-
 # Anotar os valores que serão usados nas próximas fases:
 terraform output -raw alb_dns_name
 terraform output -raw ecr_repository_url
 terraform output -raw ecs_cluster_name
 terraform output -raw ecs_service_name
 terraform output -raw github_oidc_role_arn
-terraform output -raw sagemaker_role_arn
-terraform output -raw sagemaker_endpoint_name
-terraform output -raw model_package_group_name
-terraform output -raw artifacts_bucket_name
+terraform output -raw data_bucket_name
 ```
 
 **Pronto da fase D:** Terraform termina sem erros, todos os outputs retornam valores.
@@ -217,23 +206,17 @@ terraform output -raw artifacts_bucket_name
 
 ### E.1 — Dar ao role OIDC permissão para rodar o Terraform
 
-O role OIDC criado pelo Terraform tem permissões restritas (ECR, ECS, SageMaker).  
-Para que o workflow `cd-infra.yml` consiga rodar `terraform apply`, o role precisa de permissões mais amplas:
-
 ```bash
-# Pegue o ARN do role OIDC
-OIDC_ROLE_ARN=$(cd infra/terraform/aws && terraform output -raw github_oidc_role_arn)
+OIDC_ROLE_ARN=$(terraform output -raw github_oidc_role_arn)
 OIDC_ROLE_NAME=$(echo "$OIDC_ROLE_ARN" | cut -d'/' -f2)
 
-# Anexar AdministratorAccess ao role
 aws iam attach-role-policy \
   --role-name "$OIDC_ROLE_NAME" \
-  --policy-arn "arn:aws:iam::aws:policy/AdministratorAccess"
+  --policy-arn "arn:aws:iam::aws:policy/AdministratorAccess" \
+  --profile challenge-4-deeplearning-ia
 
 echo "Permissão Terraform adicionada ao role: $OIDC_ROLE_NAME"
 ```
-
-> O role já é protegido pela trust policy OIDC (só o repositório GitHub pode assumí-lo).
 
 ### E.2 — Confirmar e-mail do SNS
 
@@ -247,23 +230,21 @@ Acesse: **GitHub → seu repositório → Settings → Secrets and variables →
 | Nome do Secret       | Valor                                        |
 |----------------------|----------------------------------------------|
 | `OIDC_ROLE_ARN`      | `terraform output -raw github_oidc_role_arn` |
-| `SAGEMAKER_ROLE_ARN` | `terraform output -raw sagemaker_role_arn`   |
 | `TF_BACKEND_BUCKET`  | valor de `$TF_STATE_BUCKET` (fase C)         |
-| `TF_VAR_ALARM_EMAIL` | seu e-mail                                   |
+| `TF_VAR_ALARM_EMAIL` | `sostenes198br@hotmail.com`                  |
 
 ### E.4 — Configurar Variables no GitHub
 
 Acesse: **GitHub → Settings → Secrets and variables → Actions → Variables**
 
-| Nome da Variable          | Valor                                            |
-|---------------------------|--------------------------------------------------|
-| `AWS_REGION`              | `us-east-1`                                      |
-| `ECR_REPOSITORY_URL`      | `terraform output -raw ecr_repository_url`       |
-| `ECS_CLUSTER`             | `terraform output -raw ecs_cluster_name`         |
-| `ECS_SERVICE`             | `terraform output -raw ecs_service_name`         |
-| `SAGEMAKER_ENDPOINT_NAME` | `terraform output -raw sagemaker_endpoint_name`  |
-| `MODEL_PACKAGE_GROUP`     | `terraform output -raw model_package_group_name` |
-| `S3_ARTIFACTS_BUCKET`     | `terraform output -raw artifacts_bucket_name`    |
+| Nome da Variable     | Valor                                      |
+|----------------------|--------------------------------------------|
+| `AWS_REGION`         | `us-east-1`                                |
+| `ECR_REPOSITORY_URL` | `terraform output -raw ecr_repository_url` |
+| `ECS_CLUSTER`        | `terraform output -raw ecs_cluster_name`   |
+| `ECS_SERVICE`        | `terraform output -raw ecs_service_name`   |
+| `DATA_BUCKET_NAME`   | `terraform output -raw data_bucket_name`   |
+| `MODEL_VERSION`      | `v1`                                       |
 
 **Pronto da fase E:** Todos os secrets e variables preenchidos. E-mail SNS confirmado.
 
@@ -274,11 +255,9 @@ Acesse: **GitHub → Settings → Secrets and variables → Actions → Variable
 ### F.1 — Fazer push do código
 
 ```bash
-# Voltar para a raiz do projeto
-cd ../../..   # (se ainda estiver em infra/terraform/aws)
-
+cd ../../..   # voltar para a raiz do projeto
 git add .
-git commit -m "feat: projeto completo challenge-4"
+git commit -m "feat: projeto completo challenge-4-deeplearning-ia"
 git push origin main
 ```
 
@@ -289,227 +268,134 @@ Acesse **GitHub → Actions** e observe:
 1. **`CI`** — dispara imediatamente. Deve passar em ~5–8 min:
     - lint ✅ → typecheck ✅ → test_unit ✅ → test_integration ✅ → docker build ✅
 
-2. **`CD — App`** — dispara em seguida (push a `main` tocou `src/`). Deve passar em ~3–5 min:
-    - ECR login ✅ → docker build ✅ → push ✅ → ECS force deploy ✅ → wait stable ✅
+2. **`CD — App`** — dispara em seguida. Deve passar em ~3–5 min:
+    - ECR login ✅ → docker build ✅ → push ✅ → ECS force deploy ✅
 
 ### F.3 — Verificar que o ECS está rodando
 
 ```bash
-ECS_CLUSTER=$(cd infra/terraform/aws && terraform output -raw ecs_cluster_name)
-ECS_SERVICE=$(cd infra/terraform/aws && terraform output -raw ecs_service_name)
+ECS_CLUSTER=$(terraform output -raw ecs_cluster_name)
+ECS_SERVICE=$(terraform output -raw ecs_service_name)
 
 aws ecs describe-services \
   --cluster "$ECS_CLUSTER" \
   --services "$ECS_SERVICE" \
-  --query "services[0].{Status:status,Running:runningCount,Desired:desiredCount}"
+  --query "services[0].{Status:status,Running:runningCount,Desired:desiredCount}" \
+  --profile challenge-4-deeplearning-ia
 # Esperado: { "Status": "ACTIVE", "Running": 1, "Desired": 1 }
 ```
 
-### F.4 — Testar o health check da API
-
-```bash
-ALB_DNS=$(cd infra/terraform/aws && terraform output -raw alb_dns_name)
-
-curl http://${ALB_DNS}/api/v1/health
-# → {"status":"ok"}
-
-curl http://${ALB_DNS}/api/v1/health/model
-# → {"status":"EndpointNotFound"} ou similar — normal, o endpoint ainda não existe
-```
+> Nesta fase o container sobe mas o `health/model` ainda retorna 503 — o modelo ainda não foi treinado e publicado no S3.
 
 **Pronto da fase F:** CI verde, imagem no ECR, ECS running 1/1, `/api/v1/health` retorna 200.
 
 ---
 
-## G — Pipeline de ML → treinamento do modelo
+## G — Treinamento local → modelo publicado no S3
 
-### G.1 — Instalar dependências da pipeline
+O treinamento roda **na sua máquina** (ou no GitHub Actions via workflow manual).  
+O modelo é salvo em `models/v1/` localmente e depois enviado para `s3://{DATA_BUCKET}/models/v1/`.
 
-```bash
-poetry install --with pipeline
-```
-
-### G.2 — Exportar variáveis de ambiente
+### G.1 — Instalar dependências de ML
 
 ```bash
-export AWS_REGION=us-east-1
-export SAGEMAKER_ROLE_ARN=$(cd infra/terraform/aws && terraform output -raw sagemaker_role_arn)
-export MODEL_PACKAGE_GROUP=$(cd infra/terraform/aws && terraform output -raw model_package_group_name)
-export SAGEMAKER_ENDPOINT_NAME=$(cd infra/terraform/aws && terraform output -raw sagemaker_endpoint_name)
-export S3_ARTIFACTS_BUCKET=$(cd infra/terraform/aws && terraform output -raw artifacts_bucket_name)
+poetry install --with ml
 ```
 
-### G.3 — Disparar a pipeline
+### G.2 — Configurar credenciais AWS para upload
 
 ```bash
-poetry run poe ml_pipeline_run
-# Ou via script: ./script.sh ml:pipeline:run
+# Linux/macOS
+export AWS_PROFILE=challenge-4-deeplearning-ia
+
+# Windows PowerShell
+$env:AWS_PROFILE = "challenge-4-deeplearning-ia"
+
+# Confirme que funcionam:
+aws sts get-caller-identity
 ```
 
-A pipeline roda no SageMaker (~20–40 minutos). Você pode acompanhar em:
-**AWS Console → SageMaker → Pipelines → challenge-4-lstm-pipeline → Executions**
+### G.3 — Treinar e publicar o modelo
 
-Etapas esperadas:
+```bash
+DATA_BUCKET=$(cd infra/terraform/aws && terraform output -raw data_bucket_name)
+
+poetry run poe ml_local_run -- \
+  --version v1 \
+  --ticker PETR4.SA \
+  --start 2015-01-01 \
+  --end 2024-12-31 \
+  --epochs 50 \
+  --bucket "$DATA_BUCKET" \
+  --upload
+```
+
+O script executa 3 etapas:
 
 ```
-Preprocess    ✅ (~3 min)
-TrainLSTM     ✅ (~15–25 min)
-Evaluate      ✅ (~3 min)
-CheckMetrics  ✅ (MAPE ≤ 15%?)
-RegisterModel ✅ (status: PendingManualApproval)
+[1/3] Preprocessing — baixa dados do yfinance, cria janelas, salva .npy
+[2/3] Training LSTM — treina e salva models/v1/model.keras + scaler.joblib
+[3/3] Evaluating — calcula MAE, RMSE, MAPE → salva models/v1/evaluation.json
+      Uploading → s3://{DATA_BUCKET}/models/v1/
 ```
 
-> Se `CheckMetrics` reprovar: o MAPE do modelo ficou acima do threshold. Verifique os logs da etapa `Evaluate`.  
-> Ajuste os hiperparâmetros em `src/ml/hyperparameters.py` e re-execute.
+Verifique o upload:
 
-### G.4 — Verificar o registro no Model Registry
+```bash
+aws s3 ls "s3://${DATA_BUCKET}/models/v1/"
+# model.keras
+# scaler.joblib
+# evaluation.json
+```
 
-**AWS Console → SageMaker → Model Registry → challenge-4-lstm-models**
+### G.4 — Recarregar o ECS com o novo modelo
 
-Deve aparecer um pacote com status **PendingManualApproval**.
+O ECS carrega o modelo do S3 na inicialização do container. Força um novo deploy:
 
-**Pronto da fase G:** Pipeline concluída com sucesso, pacote registrado no Model Registry.
+```bash
+aws ecs update-service \
+  --cluster "$ECS_CLUSTER" \
+  --service "$ECS_SERVICE" \
+  --force-new-deployment \
+  --no-cli-pager \
+  --profile challenge-4-deeplearning-ia
+
+# Aguardar estabilização (~2 min — o modelo leva ~30-60s para carregar do S3)
+aws ecs wait services-stable \
+  --cluster "$ECS_CLUSTER" \
+  --services "$ECS_SERVICE" \
+  --profile challenge-4-deeplearning-ia
+
+echo "ECS estável — modelo carregado."
+```
+
+### G.5 — Verificar o modelo via API
+
+```bash
+ALB_DNS=$(cd infra/terraform/aws && terraform output -raw alb_dns_name)
+
+curl -s "http://${ALB_DNS}/api/v1/health/model"
+# → {"status":"Loaded"}
+```
+
+### G.6 — Retraining automatizado (GitHub Actions)
+
+O workflow `ml-pipeline.yml` pode ser disparado manualmente em **GitHub → Actions → ML Pipeline → Run workflow**.
+
+Inputs disponíveis:
+
+- `version` — versão do modelo (e.g. `v2`)
+- `ticker`, `start_date`, `end_date`, `epochs`
+
+Após o treino, o workflow automaticamente:
+1. Atualiza a GitHub Variable `MODEL_VERSION` para a nova versão
+2. Dispara o `cd-infra.yml` que roda o Terraform e atualiza o task definition do ECS
+
+**Pronto da fase G:** `aws s3 ls s3://{DATA_BUCKET}/models/v1/` mostra os 3 arquivos, `/api/v1/health/model` retorna `{"status":"Loaded"}`.
 
 ---
 
-## H — Deploy do modelo → SageMaker Endpoint
-
-### H.1 — Aprovar o pacote e criar o endpoint
-
-```bash
-poetry run poe ml_deploy_model
-# Ou: ./script.sh ml:deploy
-```
-
-Este comando:
-
-1. Busca o último pacote com status `PendingManualApproval`
-2. Muda o status para `Approved`
-3. Cria um Model + EndpointConfig + Endpoint no SageMaker
-
-Acompanhe em: **AWS Console → SageMaker → Endpoints**  
-O endpoint demora ~5–10 minutos para ficar `InService`.
-
-### H.2 — Verificar
-
-```bash
-aws sagemaker describe-endpoint \
-  --endpoint-name "$SAGEMAKER_ENDPOINT_NAME" \
-  --query "EndpointStatus"
-# Esperado: "InService"
-```
-
-### H.3 — Informar o Terraform sobre o endpoint
-
-Agora que o endpoint existe, faça o Terraform gerenciá-lo:
-
-```bash
-cd infra/terraform/aws
-
-terraform apply -auto-approve \
-  -var="github_org=<sua-org>" \
-  -var="github_repo=challenge-4-deeplearning-ia" \
-  -var="alarm_email=<seu-email>" \
-  -var="create_endpoint=true"
-```
-
-### H.4 — Testar a previsão
-
-```bash
-curl -X POST http://${ALB_DNS}/api/v1/predict \
-  -H "Content-Type: application/json" \
-  -d '{"ticker":"PETR4.SA","start_date":"2023-01-01","end_date":"2024-01-01"}'
-
-# Resposta esperada:
-# {
-#   "ticker": "PETR4.SA",
-#   "predicted_close": 38.74,
-#   "prediction_date": "2024-01-02",
-#   "model_version": "challenge-4-lstm-models/1"
-# }
-```
-
-**Pronto da fase H:** `/api/v1/health/model` retorna `{"status":"InService"}`, `/api/v1/predict` retorna previsão.
-
----
-
-## I — Baseline do Model Monitor
-
-### I.1 — Identificar o dataset de treino gerado pela pipeline
-
-```bash
-# O step Preprocess salva os dados de treino no bucket de artefatos
-BASELINE_DATA_URI="s3://${S3_ARTIFACTS_BUCKET}/preprocess/train.csv"
-
-# Verificar que o arquivo existe
-aws s3 ls "$BASELINE_DATA_URI"
-```
-
-> Se o arquivo não aparecer: a pipeline usou um caminho diferente. Verifique os outputs do step `Preprocess`  
-> em **SageMaker → Pipelines → Executions → Preprocess → Output**.
-
-### I.2 — Exportar variáveis adicionais
-
-```bash
-MONITOR_BUCKET=$(cd infra/terraform/aws && terraform output -raw artifacts_bucket_name | sed 's/artifacts/monitor/')
-# Ou busque diretamente — o bucket monitor tem "monitor" no nome
-# Verifique: aws s3 ls | grep monitor
-
-export BASELINE_DATA_URI
-export MONITOR_OUTPUT_URI="s3://${MONITOR_BUCKET}/baseline"
-export BASELINE_JOB_NAME="challenge-4-baseline-$(date +%Y%m%d)"
-```
-
-### I.3 — Gerar o baseline
-
-```bash
-poetry run poe ml_baseline
-# Ou: ./script.sh ml:baseline
-```
-
-O job roda no SageMaker (~10–15 min). Acompanhe em: **SageMaker → Processing Jobs**
-
-Ao terminar, dois arquivos devem existir em S3:
-
-```bash
-aws s3 ls "s3://${MONITOR_BUCKET}/baseline/"
-# constraints.json
-# statistics.json
-```
-
-**Pronto da fase I:** `constraints.json` e `statistics.json` existem no bucket monitor.
-
----
-
-## J — Habilitar o Monitoring Schedule
-
-Agora que o baseline existe, habilite o schedule diário:
-
-```bash
-cd infra/terraform/aws
-
-terraform apply -auto-approve \
-  -var="github_org=<sua-org>" \
-  -var="github_repo=challenge-4-deeplearning-ia" \
-  -var="alarm_email=<seu-email>" \
-  -var="create_endpoint=true" \
-  -var="create_monitoring_schedule=true"
-```
-
-Verificar:
-
-```bash
-aws sagemaker describe-monitoring-schedule \
-  --monitoring-schedule-name "challenge-4-dev-monitor-schedule" \
-  --query "MonitoringScheduleStatus"
-# Esperado: "Scheduled"
-```
-
-**Pronto da fase J:** MonitoringSchedule com status `Scheduled`.
-
----
-
-## K — Verificação final
+## H — Verificação final
 
 Execute todos os testes de aceitação:
 
@@ -517,27 +403,30 @@ Execute todos os testes de aceitação:
 ALB_DNS=$(cd infra/terraform/aws && terraform output -raw alb_dns_name)
 
 # 1. Liveness
-curl -s http://${ALB_DNS}/api/v1/health
+curl -s "http://${ALB_DNS}/api/v1/health"
 # → {"status":"ok"}
 
 # 2. Readiness (modelo)
-curl -s http://${ALB_DNS}/api/v1/health/model
-# → {"status":"InService"}
+curl -s "http://${ALB_DNS}/api/v1/health/model"
+# → {"status":"Loaded"}
 
-# 3. Previsão válida
-curl -s -X POST http://${ALB_DNS}/api/v1/predict \
+# 3. Swagger UI
+# Abrir no browser: http://<ALB_DNS>/docs
+
+# 4. Previsão válida
+curl -s -X POST "http://${ALB_DNS}/api/v1/predict" \
   -H "Content-Type: application/json" \
-  -d '{"ticker":"PETR4.SA","start_date":"2023-01-01","end_date":"2024-01-01"}' \
-  | python3 -m json.tool
+  -d '{"ticker":"PETR4.SA","start_date":"2023-01-01","end_date":"2024-01-01"}'
+# → {"ticker":"PETR4.SA","predicted_close":38.74,"prediction_date":"2024-01-02","model_version":"v1"}
 
-# 4. Erro 422 — ticker vazio
-curl -s -o /dev/null -w "%{http_code}" -X POST http://${ALB_DNS}/api/v1/predict \
+# 5. Erro 422 — ticker vazio
+curl -s -o /dev/null -w "%{http_code}" -X POST "http://${ALB_DNS}/api/v1/predict" \
   -H "Content-Type: application/json" \
   -d '{"ticker":"  ","start_date":"2023-01-01","end_date":"2024-01-01"}'
 # → 422
 
-# 5. Erro 404 — ticker inválido
-curl -s -o /dev/null -w "%{http_code}" -X POST http://${ALB_DNS}/api/v1/predict \
+# 6. Erro 404 — ticker inválido
+curl -s -o /dev/null -w "%{http_code}" -X POST "http://${ALB_DNS}/api/v1/predict" \
   -H "Content-Type: application/json" \
   -d '{"ticker":"INEXISTENTE999","start_date":"2023-01-01","end_date":"2024-01-01"}'
 # → 404
@@ -545,117 +434,117 @@ curl -s -o /dev/null -w "%{http_code}" -X POST http://${ALB_DNS}/api/v1/predict 
 
 **Verificar no console AWS:**
 
-- **CloudWatch → Dashboards → challenge-4-dev-dashboard** — widgets com dados
+- **CloudWatch → Dashboards → challenge-4-deeplearning-ia-dev-dashboard** — widgets com dados
 - **CloudWatch → Alarms** — alarmes em estado OK
 - **GitHub Actions** — `CI` verde nos últimos commits
 
 ---
 
-## Resumo: o que roda onde
-
-| Ação                                     | Onde rodar                                                  | Quando                                         |
-|------------------------------------------|-------------------------------------------------------------|------------------------------------------------|
-| `terraform apply` (bootstrap)            | Local (sua máquina)                                         | Primeira vez e mudanças de infra               |
-| `poe ml_pipeline_run`                    | Local ou `ml-pipeline.yml` (manual)                         | Para treinar novo modelo                       |
-| `poe ml_deploy_model`                    | Local ou `ml-pipeline.yml` (input `deploy_model=true`)      | Após pipeline bem-sucedida                     |
-| `poe ml_baseline`                        | Local                                                       | Uma única vez (ou após retreino significativo) |
-| `poe test_unit` + `poe test_integration` | Local (desenvolvimento) + `ci.yml` (automático)             | A cada mudança de código                       |
-| Build + push ECR + ECS deploy            | `cd-app.yml` (automático em push a `main`)                  | A cada merge na main                           |
-| `terraform apply` (mudanças infra)       | `cd-infra.yml` (automático em push a `main` com `infra/**`) | A cada mudança de infra                        |
-
----
-
-## M — Teardown (após gravar o vídeo)
-
-> ⚠️ O stack custa ~$45–55/mês enquanto estiver ativo. Destrua logo após o vídeo.
-
-### M.1 — Esvaziar buckets S3 (obrigatório antes do destroy)
-
-```bash
-# Listar buckets do projeto
-aws s3 ls | grep challenge-4
-
-# Esvaziar cada bucket (substitua os nomes reais)
-for bucket in $(aws s3 ls | grep challenge-4 | awk '{print $3}'); do
-  echo "Esvaziando $bucket..."
-  aws s3 rm "s3://${bucket}" --recursive
-done
-```
-
-### M.2 — Apagar imagens do ECR
-
-```bash
-ECR_URL=$(cd infra/terraform/aws && terraform output -raw ecr_repository_url)
-ECR_REPO=$(echo "$ECR_URL" | cut -d'/' -f2)
-ECR_REGISTRY=$(echo "$ECR_URL" | cut -d'/' -f1)
-ACCOUNT_ID=$(echo "$ECR_REGISTRY" | cut -d'.' -f1)
-
-# Listar e apagar todas as imagens
-aws ecr list-images \
-  --repository-name "$ECR_REPO" \
-  --query 'imageIds[*]' \
-  --output json | \
-  xargs -I{} aws ecr batch-delete-image \
-    --repository-name "$ECR_REPO" \
-    --image-ids {} 2>/dev/null || true
-```
-
-### M.3 — Destruir a infraestrutura
+## I — Teardown (após o vídeo)
 
 ```bash
 cd infra/terraform/aws
 
 terraform destroy -auto-approve \
-  -var="github_org=<sua-org>" \
+  -var="aws_region=us-east-1" \
+  -var="github_org=Pos-Tech-Fiap-ML-Engineering" \
   -var="github_repo=challenge-4-deeplearning-ia" \
-  -var="alarm_email=<seu-email>" \
-  -var="create_endpoint=true" \
-  -var="create_monitoring_schedule=true"
+  -var="model_version=v1" \
+  -var="alarm_email=sostenes198br@hotmail.com"
+
+# Apagar o bucket de estado do Terraform (criado manualmente na fase C)
+aws s3 rm "s3://${TF_STATE_BUCKET}" --recursive --profile challenge-4-deeplearning-ia
+aws s3api delete-bucket --bucket "$TF_STATE_BUCKET" --profile challenge-4-deeplearning-ia
+
+# Apagar credenciais locais do usuário bootstrap
+aws iam delete-access-key --user-name challenge-4-deeplearning-ia --access-key-id <ACCESS_KEY_ID>
+aws iam detach-user-policy --user-name challenge-4-deeplearning-ia \
+  --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
+aws iam delete-user --user-name challenge-4-deeplearning-ia
 ```
 
-### M.4 — Apagar o bucket de estado
-
-```bash
-aws s3 rm "s3://${TF_STATE_BUCKET}" --recursive
-aws s3api delete-bucket --bucket "$TF_STATE_BUCKET" --region us-east-1
-```
-
-### M.5 — Deletar o usuário bootstrap (opcional mas recomendado)
-
-```bash
-# No console AWS: IAM → Users → challenge-4-bootstrap
-# → Security credentials → Delete access keys
-# → Delete user
-```
+> ⚠️ O ECR e os buckets S3 precisam estar **vazios** antes do destroy, ou adicionar `force_destroy = true` no Terraform.
 
 ---
 
-## Referência rápida — comandos do dia a dia
+## J — Roteiro de limpeza completa / Terraform destroy
+
+> Use esta fase quando quiser **reiniciar do zero**.
+
+### J.1 — Esvaziar buckets S3 e ECR manualmente
 
 ```bash
-# Rodar CI completo local
-./script.sh ci:all
+DATA_BUCKET=$(cd infra/terraform/aws && terraform output -raw data_bucket_name)
 
-# Ver outputs do Terraform
-cd infra/terraform/aws && terraform output
+# Esvaziar bucket de dados (incluindo modelos)
+aws s3 rm "s3://${DATA_BUCKET}" --recursive --profile challenge-4-deeplearning-ia
 
-# Verificar status do ECS
-aws ecs describe-services \
-  --cluster $(terraform output -raw ecs_cluster_name) \
-  --services $(terraform output -raw ecs_service_name) \
-  --query "services[0].{Status:status,Running:runningCount}"
+# Esvaziar ECR
+ECR_URL=$(cd infra/terraform/aws && terraform output -raw ecr_repository_url)
+ECR_REPO=$(echo "$ECR_URL" | cut -d'/' -f2-)
+aws ecr list-images --repository-name "$ECR_REPO" \
+  --query 'imageIds[*]' --output json | \
+  xargs -I{} aws ecr batch-delete-image \
+    --repository-name "$ECR_REPO" \
+    --image-ids '{}' \
+    --profile challenge-4-deeplearning-ia 2>/dev/null
+```
 
-# Verificar status do endpoint SageMaker
-aws sagemaker describe-endpoint \
-  --endpoint-name $(terraform output -raw sagemaker_endpoint_name) \
-  --query "{Status:EndpointStatus}"
+### J.2 — Terraform destroy completo
 
-# Forçar novo deploy da API manualmente
-aws ecs update-service \
-  --cluster $(terraform output -raw ecs_cluster_name) \
-  --service $(terraform output -raw ecs_service_name) \
-  --force-new-deployment
+```bash
+cd infra/terraform/aws
 
-# Ver logs do ECS (últimos 5 min)
-aws logs tail /ecs/challenge-4-dev-api --since 5m --follow
+terraform destroy -auto-approve \
+  -var="aws_region=us-east-1" \
+  -var="github_org=Pos-Tech-Fiap-ML-Engineering" \
+  -var="github_repo=challenge-4-deeplearning-ia" \
+  -var="model_version=v1" \
+  -var="alarm_email=sostenes198br@hotmail.com"
+
+# Apagar o bucket de estado
+aws s3 rm "s3://${TF_STATE_BUCKET}" --recursive --profile challenge-4-deeplearning-ia
+aws s3api delete-bucket --bucket "$TF_STATE_BUCKET" --profile challenge-4-deeplearning-ia
+```
+
+Após o destroy, siga o guia novamente a partir da fase C.
+
+---
+
+## Resumo: o que roda onde
+
+| Ação                                     | Onde rodar                                     | Quando                              |
+|------------------------------------------|------------------------------------------------|-------------------------------------|
+| `terraform apply`                        | Local (sua máquina)                            | Primeira vez e mudanças de infra    |
+| `poe ml_local_run`                       | Local ou `ml-pipeline.yml` (manual)            | Para treinar e publicar novo modelo |
+| `poe test_unit` + `poe test_integration` | Local (dev) + `ci.yml` (automático)            | A cada mudança de código            |
+| Build + push ECR + ECS deploy            | `cd-app.yml` (automático em push a `main`)     | A cada merge na main                |
+| Atualizar `MODEL_VERSION` + redeploy     | `ml-pipeline.yml` (automático após treino)     | Após publicar novo modelo no S3     |
+
+## Variáveis de ambiente da API
+
+| Variável        | Padrão      | Descrição                                                     |
+|-----------------|-------------|---------------------------------------------------------------|
+| `MODEL_VERSION` | `v1`        | Versão do modelo a carregar                                   |
+| `MODEL_BACKEND` | `local`     | `local` (dev) ou `s3` (ECS)                                   |
+| `MODEL_BUCKET`  | `""`        | Nome do bucket S3 (obrigatório quando `MODEL_BACKEND=s3`)     |
+| `AWS_REGION`    | `us-east-1` | Região AWS                                                    |
+| `LOG_LEVEL`     | `INFO`      | Nível de log                                                  |
+| `LOOKBACK`      | `60`        | Janela de lookback do LSTM (deve coincidir com o treinamento) |
+
+Exemplo local com modelo em disco (PyCharm run configuration):
+
+```
+MODEL_VERSION=v1
+MODEL_BACKEND=local
+PYTHONPATH=src
+```
+
+Exemplo ECS (definido no task definition pelo Terraform):
+
+```
+MODEL_VERSION=v1
+MODEL_BACKEND=s3
+MODEL_BUCKET=challenge-4-deeplearning-ia-dev-data
+AWS_REGION=us-east-1
 ```

@@ -12,7 +12,7 @@ from ml.preprocess import make_windows, run_preprocess, temporal_split
 
 class TestMakeWindows:
     def test_returns_correct_window_count(self) -> None:
-        series = list(range(10))
+        series: list[float] = list(range(10))
         X, y = make_windows(series, lookback=3, horizon=1)
         # n - lookback - horizon + 1 = 10 - 3 - 1 + 1 = 7
         assert len(X) == 7
@@ -98,17 +98,15 @@ class TestRunPreprocess:
         mock_df = MagicMock()
         mock_df.empty = True
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            with patch("yfinance.download", return_value=mock_df):
-                with pytest.raises(ValueError, match="No data returned"):
-                    run_preprocess(
-                        ticker="FAKE",
-                        start="2023-01-01",
-                        end="2023-12-31",
-                        lookback=10,
-                        horizon=1,
-                        output_dir=tmpdir,
-                    )
+        with tempfile.TemporaryDirectory() as tmpdir, patch("yfinance.download", return_value=mock_df), pytest.raises(ValueError, match="No data returned"):
+            run_preprocess(
+                ticker="FAKE",
+                start="2023-01-01",
+                end="2023-12-31",
+                lookback=10,
+                horizon=1,
+                output_dir=tmpdir,
+            )
 
     def test_npy_shapes_are_consistent(self) -> None:
         mock_df = MagicMock()

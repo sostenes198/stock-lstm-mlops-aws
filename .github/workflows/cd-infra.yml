@@ -32,6 +32,7 @@ jobs:
       TF_VAR_github_org: ${{ github.repository_owner }}
       TF_VAR_github_repo: ${{ github.event.repository.name }}
       TF_VAR_alarm_email: ${{ secrets.TF_VAR_ALARM_EMAIL }}
+      TF_VAR_model_version: ${{ vars.MODEL_VERSION }}
 
     steps:
       - uses: actions/checkout@v4

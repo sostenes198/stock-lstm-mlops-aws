@@ -3,8 +3,12 @@ from __future__ import annotations
 import os
 import shutil
 
-from ml.hyperparameters import HyperParameters
-from ml.model import build_lstm_model
+try:
+    from ml.hyperparameters import HyperParameters
+    from ml.model import build_lstm_model
+except ModuleNotFoundError:  # pragma: no cover
+    from hyperparameters import HyperParameters  # type: ignore[no-redef,import-not-found]
+    from model import build_lstm_model  # type: ignore[no-redef,import-not-found]
 
 
 def run_train(
@@ -12,7 +16,7 @@ def run_train(
     model_dir: str,
     hp_dict: dict[str, str],
 ) -> None:
-    import numpy as np
+    import numpy as np  # noqa: PLC0415
 
     hp = HyperParameters.from_dict(hp_dict)
 
@@ -41,9 +45,7 @@ def run_train(
     if os.path.exists(scaler_src):
         shutil.copy(scaler_src, os.path.join(model_dir, "scaler.joblib"))
 
-    inference_src = os.path.join(os.path.dirname(__file__), "inference.py")
-    if os.path.exists(inference_src):
-        shutil.copy(inference_src, os.path.join(model_dir, "inference.py"))
+
 
 
 if __name__ == "__main__":

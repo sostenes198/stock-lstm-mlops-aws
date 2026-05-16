@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import datetime
+from unittest.mock import MagicMock
 
 import pytest
 
 from assets.fakers.StockPriceSeriesFaker import StockPriceSeriesFaker
-from assets.mocks.SageMakerEndpointClientMock import SageMakerEndpointClientMock
+from assets.mocks.ModelClientMock import ModelClientMock
 from assets.mocks.YFinanceClientMock import YFinanceClientMock
 from domain.stock_prediction import DateRange, PricePrediction, Ticker
 from services.StockPredictionService import StockPredictionService
@@ -13,24 +14,25 @@ from services.StockPredictionService import StockPredictionService
 
 def _make_service(
     predicted: float = 152.0,
-    status: str = "InService",
+    status: str = "Loaded",
+    model_version: str = "v1",
 ) -> StockPredictionService:
+    settings = MagicMock()
+    settings.model_version = model_version
     return StockPredictionService(
         yfinance_client=YFinanceClientMock(),
-        sagemaker_client=SageMakerEndpointClientMock(predicted_value=predicted, status=status),
+        model_client=ModelClientMock(predicted_value=predicted, status=status),
+        settings=settings,
         lookback=3,
     )
 
 
 class TestPredictFromHistory:
     def test_returns_price_prediction(self) -> None:
-        # arrange
         service = _make_service(predicted=155.5)
         ticker = Ticker("AAPL")
         history = [150.0, 151.0, 152.0]
-        # act
         result = service.predict_from_history(ticker, history)
-        # assert
         assert isinstance(result, PricePrediction)
         assert result.ticker == ticker
         assert result.predicted_close == pytest.approx(155.5)
@@ -40,47 +42,52 @@ class TestPredictFromHistory:
         result = service.predict_from_history(Ticker("AAPL"), [150.0, 151.0, 152.0])
         assert result.prediction_date == datetime.date.today() + datetime.timedelta(days=1)
 
-    def test_passes_lookback_to_sagemaker(self) -> None:
-        sm_mock = SageMakerEndpointClientMock()
+    def test_passes_lookback_to_model_client(self) -> None:
+        model_mock = ModelClientMock()
+        settings = MagicMock()
+        settings.model_version = "v1"
         service = StockPredictionService(
             yfinance_client=YFinanceClientMock(),
-            sagemaker_client=sm_mock,
+            model_client=model_mock,
+            settings=settings,
             lookback=3,
         )
         service.predict_from_history(Ticker("AAPL"), [100.0, 101.0, 102.0])
-        assert sm_mock.predict_calls[0][1] == 3
+        assert model_mock.predict_calls[0][1] == 3
 
-    def test_model_version_is_current(self) -> None:
-        result = _make_service().predict_from_history(Ticker("AAPL"), [1.0, 2.0, 3.0])
-        assert result.model_version == "current"
+    def test_model_version_from_settings(self) -> None:
+        result = _make_service(model_version="v42").predict_from_history(Ticker("AAPL"), [1.0, 2.0, 3.0])
+        assert result.model_version == "v42"
 
 
 class TestPredictFromDateRange:
     def test_fetches_history_then_predicts(self) -> None:
-        # arrange
         yf_mock = YFinanceClientMock(series=StockPriceSeriesFaker.make(n_prices=10))
-        sm_mock = SageMakerEndpointClientMock(predicted_value=160.0)
+        model_mock = ModelClientMock(predicted_value=160.0)
+        settings = MagicMock()
+        settings.model_version = "v1"
         service = StockPredictionService(
-            yfinance_client=yf_mock, sagemaker_client=sm_mock, lookback=3
+            yfinance_client=yf_mock, model_client=model_mock, settings=settings, lookback=3
         )
         ticker = Ticker("AAPL")
         date_range = DateRange(
             start=datetime.date(2024, 1, 1), end=datetime.date(2024, 1, 31)
         )
-        # act
         result = service.predict_from_date_range(ticker, date_range)
-        # assert
         assert result.predicted_close == pytest.approx(160.0)
         assert len(yf_mock.calls) == 1
-        assert len(sm_mock.predict_calls) == 1
+        assert len(model_mock.predict_calls) == 1
 
     def test_prediction_date_is_day_after_range_end(self) -> None:
         date_range = DateRange(
             start=datetime.date(2024, 1, 1), end=datetime.date(2024, 1, 31)
         )
+        settings = MagicMock()
+        settings.model_version = "v1"
         service = StockPredictionService(
             yfinance_client=YFinanceClientMock(),
-            sagemaker_client=SageMakerEndpointClientMock(),
+            model_client=ModelClientMock(),
+            settings=settings,
             lookback=3,
         )
         result = service.predict_from_date_range(Ticker("AAPL"), date_range)
@@ -88,10 +95,10 @@ class TestPredictFromDateRange:
 
 
 class TestGetModelHealth:
-    def test_returns_endpoint_status(self) -> None:
-        service = _make_service(status="InService")
-        assert service.get_model_health() == "InService"
+    def test_returns_loaded_status(self) -> None:
+        service = _make_service(status="Loaded")
+        assert service.get_model_health() == "Loaded"
 
-    def test_returns_updating_status(self) -> None:
-        service = _make_service(status="Updating")
-        assert service.get_model_health() == "Updating"
+    def test_returns_custom_status(self) -> None:
+        service = _make_service(status="Initializing")
+        assert service.get_model_health() == "Initializing"

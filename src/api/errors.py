@@ -6,8 +6,8 @@ from fastapi.responses import JSONResponse
 from shared.errors import (
     AppError,
     DomainError,
-    EndpointUnavailableError,
     InsufficientHistoryError,
+    ModelUnavailableError,
     PredictionError,
     TickerNotFoundError,
     ValidationError,
@@ -27,8 +27,8 @@ def register_handlers(app: FastAPI) -> None:
     async def handle_validation_error(request: Request, exc: ValidationError) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": str(exc)})
 
-    @app.exception_handler(EndpointUnavailableError)
-    async def handle_endpoint_unavailable(request: Request, exc: EndpointUnavailableError) -> JSONResponse:
+    @app.exception_handler(ModelUnavailableError)
+    async def handle_model_unavailable(request: Request, exc: ModelUnavailableError) -> JSONResponse:
         return JSONResponse(status_code=503, content={"detail": str(exc)})
 
     @app.exception_handler(PredictionError)

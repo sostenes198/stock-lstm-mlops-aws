@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import pytest
 from httpx import AsyncClient
 
 
@@ -12,10 +11,10 @@ class TestHealthEndpointIntegration:
 
 
 class TestHealthModelEndpointIntegration:
-    async def test_get_health_model_returns_inservice(self, api_client: AsyncClient) -> None:
+    async def test_get_health_model_returns_loaded(self, api_client: AsyncClient) -> None:
         resp = await api_client.get("/api/v1/health/model")
         assert resp.status_code == 200
-        assert resp.json()["status"] == "InService"
+        assert resp.json()["status"] == "Loaded"
 
 
 class TestPredictEndpointIntegration:

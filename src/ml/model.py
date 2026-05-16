@@ -2,12 +2,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from ml.hyperparameters import HyperParameters
+try:
+    from ml.hyperparameters import HyperParameters
+except ModuleNotFoundError:  # pragma: no cover
+    from hyperparameters import HyperParameters  # type: ignore[no-redef,import-not-found]
 
 
 def build_lstm_model(hp: HyperParameters) -> Any:
     """Build and compile a stacked LSTM model using the Keras functional API."""
-    import tensorflow as tf
+    import tensorflow as tf  # noqa: PLC0415
 
     inputs = tf.keras.Input(shape=(hp.lookback, 1))
     x = inputs

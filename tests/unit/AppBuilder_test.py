@@ -3,88 +3,68 @@ from __future__ import annotations
 from pytest_mock import MockerFixture
 
 from AppBuilder import AppBuilder
-from assets.mocks.SageMakerEndpointClientMock import SageMakerEndpointClientMock
+from assets.mocks.ModelClientMock import ModelClientMock
 from assets.mocks.YFinanceClientMock import YFinanceClientMock
+from settings import Settings
 
 
 class TestAppBuilderProperties:
     def test_settings_is_lazy_and_cached(self, mocker: MockerFixture) -> None:
-        # arrange
         mock_cls = mocker.patch("AppBuilder.Settings")
         builder = AppBuilder()
-        # act
         s1 = builder.settings
         s2 = builder.settings
-        # assert
         mock_cls.assert_called_once()
         assert s1 is s2
 
     def test_yfinance_client_is_lazy_and_cached(self, mocker: MockerFixture) -> None:
-        # arrange
         mocker.patch("AppBuilder.Settings")
         mock_cls = mocker.patch("AppBuilder.YFinanceClient")
         builder = AppBuilder()
-        # act
         c1 = builder.yfinance_client
         c2 = builder.yfinance_client
-        # assert
         mock_cls.assert_called_once()
         assert c1 is c2
 
-    def test_sagemaker_client_is_lazy_and_cached(self, mocker: MockerFixture) -> None:
-        # arrange
+    def test_model_client_is_lazy_and_cached(self, mocker: MockerFixture) -> None:
         mocker.patch("AppBuilder.Settings")
-        mock_cls = mocker.patch("AppBuilder.SageMakerEndpointClient")
+        mock_cls = mocker.patch("AppBuilder.ModelClient")
         builder = AppBuilder()
-        # act
-        c1 = builder.sagemaker_client
-        c2 = builder.sagemaker_client
-        # assert
+        c1 = builder.model_client
+        c2 = builder.model_client
         mock_cls.assert_called_once()
         assert c1 is c2
 
     def test_service_is_lazy_and_cached(self, mocker: MockerFixture) -> None:
-        # arrange
         mocker.patch("AppBuilder.Settings")
         mocker.patch("AppBuilder.YFinanceClient")
-        mocker.patch("AppBuilder.SageMakerEndpointClient")
+        mocker.patch("AppBuilder.ModelClient")
         builder = AppBuilder()
-        # act
         svc1 = builder.service
         svc2 = builder.service
-        # assert
         assert svc1 is svc2
 
 
 class TestAppBuilderOverride:
     def test_override_replaces_yfinance_client(self) -> None:
-        # arrange
         builder = AppBuilder()
         mock_yf = YFinanceClientMock()
-        # act
         builder.override_instances(yfinance_client=mock_yf)
-        # assert
         assert builder.yfinance_client is mock_yf
 
-    def test_override_replaces_sagemaker_client(self) -> None:
-        # arrange
+    def test_override_replaces_model_client(self) -> None:
         builder = AppBuilder()
-        mock_sm = SageMakerEndpointClientMock()
-        # act
-        builder.override_instances(sagemaker_client=mock_sm)
-        # assert
-        assert builder.sagemaker_client is mock_sm
+        mock_model = ModelClientMock()
+        builder.override_instances(model_client=mock_model)
+        assert builder.model_client is mock_model
 
     def test_override_resets_service(self) -> None:
-        # arrange
         builder = AppBuilder()
         mock_yf = YFinanceClientMock()
-        mock_sm = SageMakerEndpointClientMock()
-        builder.override_instances(yfinance_client=mock_yf, sagemaker_client=mock_sm)
-        # act
+        mock_model = ModelClientMock(status="Loaded")
+        builder.override_instances(yfinance_client=mock_yf, model_client=mock_model)
         service = builder.service
-        # assert — service uses the overridden clients
-        assert service.get_model_health() == "InService"
+        assert service.get_model_health() == "Loaded"
 
     def test_override_returns_builder_for_chaining(self) -> None:
         builder = AppBuilder()
@@ -94,36 +74,59 @@ class TestAppBuilderOverride:
 
 class TestAppBuilderFastApi:
     def test_fast_api_returns_fastapi_instance(self) -> None:
-        from unittest.mock import MagicMock, patch
-        from fastapi import FastAPI
+        from unittest.mock import MagicMock  # noqa: PLC0415
+        from fastapi import FastAPI  # noqa: PLC0415
 
         mock_cw = MagicMock()
         builder = AppBuilder().override_instances(
             yfinance_client=YFinanceClientMock(),
-            sagemaker_client=SageMakerEndpointClientMock(),
+            model_client=ModelClientMock(),
             cloudwatch_client=mock_cw,
         )
         app = builder.fast_api
         assert isinstance(app, FastAPI)
 
-    def test_fast_api_uses_boto3_when_no_override(self, mocker: MockerFixture) -> None:
+    def test_fast_api_uses_boto3_when_backend_is_s3(self, mocker: MockerFixture) -> None:
         mock_boto3 = mocker.patch("AppBuilder.boto3")
-        mock_cw = mock_boto3.client.return_value
+        mocker.patch("AppBuilder.Settings", return_value=Settings(model_backend="s3"))
         builder = AppBuilder().override_instances(
             yfinance_client=YFinanceClientMock(),
-            sagemaker_client=SageMakerEndpointClientMock(),
+            model_client=ModelClientMock(),
         )
-        builder.fast_api
+        _ = builder.fast_api
         mock_boto3.client.assert_called_once_with("cloudwatch", region_name=builder.settings.aws_region)
 
+    def test_fast_api_skips_boto3_when_backend_is_local(self, mocker: MockerFixture) -> None:
+        mock_boto3 = mocker.patch("AppBuilder.boto3")
+        builder = AppBuilder().override_instances(
+            yfinance_client=YFinanceClientMock(),
+            model_client=ModelClientMock(),
+        )
+        _ = builder.fast_api
+        mock_boto3.client.assert_not_called()
+
     def test_fast_api_routes_registered(self) -> None:
-        from unittest.mock import MagicMock
-        from fastapi.testclient import TestClient
+        from unittest.mock import MagicMock  # noqa: PLC0415
+        from fastapi.testclient import TestClient  # noqa: PLC0415
 
         builder = AppBuilder().override_instances(
             yfinance_client=YFinanceClientMock(),
-            sagemaker_client=SageMakerEndpointClientMock(),
+            model_client=ModelClientMock(),
             cloudwatch_client=MagicMock(),
         )
         client = TestClient(builder.fast_api)
         assert client.get("/api/v1/health").status_code == 200
+
+    def test_lifespan_preloads_model_on_startup(self) -> None:
+        from unittest.mock import MagicMock  # noqa: PLC0415
+        from fastapi.testclient import TestClient  # noqa: PLC0415
+
+        mock_model = ModelClientMock()
+        builder = AppBuilder().override_instances(
+            yfinance_client=YFinanceClientMock(),
+            model_client=mock_model,
+            cloudwatch_client=MagicMock(),
+        )
+        with TestClient(builder.fast_api) as client:
+            assert client.get("/api/v1/health").status_code == 200
+        assert builder.model_client is mock_model

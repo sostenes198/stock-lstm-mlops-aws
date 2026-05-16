@@ -20,7 +20,7 @@ class TestGetHistory:
         # arrange
         mock_df = MagicMock()
         mock_df.empty = False
-        mock_df.__getitem__.return_value.dropna.return_value = [150.0, 151.5, 152.3]
+        mock_df.__getitem__.return_value.squeeze.return_value.dropna.return_value = [150.0, 151.5, 152.3]
         mocker.patch("integrations.YFinanceClient.yf.download", return_value=mock_df)
         client = YFinanceClient()
         ticker = Ticker("AAPL")
@@ -37,7 +37,7 @@ class TestGetHistory:
         # arrange
         mock_df = MagicMock()
         mock_df.empty = False
-        mock_df.__getitem__.return_value.dropna.return_value = [100.0, 101.0]
+        mock_df.__getitem__.return_value.squeeze.return_value.dropna.return_value = [100.0, 101.0]
         mock_download = mocker.patch(
             "integrations.YFinanceClient.yf.download", return_value=mock_df
         )
@@ -66,7 +66,7 @@ class TestGetHistory:
         # arrange
         mock_df = MagicMock()
         mock_df.empty = False
-        mock_df.__getitem__.return_value.dropna.return_value = []
+        mock_df.__getitem__.return_value.squeeze.return_value.dropna.return_value = []
         mocker.patch("integrations.YFinanceClient.yf.download", return_value=mock_df)
         # act / assert
         with pytest.raises(TickerNotFoundError):

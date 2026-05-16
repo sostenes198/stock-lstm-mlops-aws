@@ -26,34 +26,16 @@ variable "github_repo" {
   description = "GitHub repository name for OIDC trust policy."
 }
 
-variable "sagemaker_endpoint_name" {
+variable "model_version" {
   type        = string
-  default     = "challenge-4-endpoint"
-  description = "Name for the SageMaker real-time endpoint."
+  default     = "v1"
+  description = "Model version label (e.g. v1). ECS will load models/{version}/ from S3."
 }
 
-variable "sagemaker_instance_type" {
+variable "model_backend" {
   type        = string
-  default     = "ml.t2.medium"
-  description = "Instance type for the SageMaker endpoint (~$40/mo)."
-}
-
-variable "model_package_group" {
-  type        = string
-  default     = "challenge-4-lstm-models"
-  description = "Name of the SageMaker Model Package Group."
-}
-
-variable "create_endpoint" {
-  type        = bool
-  default     = false
-  description = "Create SageMaker endpoint and endpoint config. Requires a trained model."
-}
-
-variable "model_name" {
-  type        = string
-  default     = ""
-  description = "SageMaker model name (required when create_endpoint=true)."
+  default     = "s3"
+  description = "Where the API loads the model from: 's3' (ECS) or 'local' (dev)."
 }
 
 variable "ecr_image_tag" {
@@ -72,16 +54,4 @@ variable "log_level" {
   type        = string
   default     = "INFO"
   description = "Log level passed to the API container."
-}
-
-variable "create_monitoring_schedule" {
-  type        = bool
-  default     = false
-  description = "Create SageMaker Model Monitor schedule. Requires baseline to be generated first."
-}
-
-variable "monitor_schedule_expression" {
-  type        = string
-  default     = "cron(0 0 ? * * *)"
-  description = "SageMaker schedule expression for the monitoring job (default: daily at midnight UTC)."
 }

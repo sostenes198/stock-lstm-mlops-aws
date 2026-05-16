@@ -1,12 +1,10 @@
 name: CD — App
 
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
-    paths:
-      - "src/**"
-      - "infra/dockerfile/**"
-      - "pyproject.toml"
   workflow_dispatch:
 
 # Only one app deployment at a time; never interrupt a running deploy
@@ -22,6 +20,7 @@ jobs:
   build-and-deploy:
     name: Build · Push · Deploy
     runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
 
     steps:
       - uses: actions/checkout@v4

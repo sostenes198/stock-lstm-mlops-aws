@@ -12,14 +12,12 @@ Previsão de preço de fechamento de ações via rede LSTM com arquitetura MLOps
 3. [Pré-requisitos](#pré-requisitos)
 4. [Setup local](#setup-local)
 5. [Executando testes](#executando-testes)
-6. [Deploy da infraestrutura (Terraform)](#deploy-da-infraestrutura-terraform)
-7. [Treinando o modelo (SageMaker Pipeline)](#treinando-o-modelo-sagemaker-pipeline)
-8. [Deploy do modelo no endpoint](#deploy-do-modelo-no-endpoint)
-9. [Baseline do Model Monitor](#baseline-do-model-monitor)
-10. [GitHub Actions — Configuração](#github-actions--configuração)
-11. [Monitoramento](#monitoramento)
-12. [Teardown](#teardown)
-13. [Estrutura do projeto](#estrutura-do-projeto)
+6. [Treinando o modelo](#treinando-o-modelo)
+7. [Deploy da infraestrutura (Terraform)](#deploy-da-infraestrutura-terraform)
+8. [GitHub Actions — Configuração](#github-actions--configuração)
+9. [Monitoramento](#monitoramento)
+10. [Teardown](#teardown)
+11. [Estrutura do projeto](#estrutura-do-projeto)
 
 ---
 
@@ -32,33 +30,38 @@ Previsão de preço de fechamento de ações via rede LSTM com arquitetura MLOps
 └───────────────────────────────┬─────────────────────────────────────┘
                                 │
                     ┌───────────▼───────────┐
-                    │  ALB (HTTPS / HTTP)   │
+                    │  ALB (HTTP)           │
                     └───────────┬───────────┘
                                 │
                     ┌───────────▼───────────┐
                     │  ECS Fargate          │
-                    │  FastAPI + gunicorn   │  ← imagem ECR (sem TensorFlow)
-                    │  MetricsMiddleware    │
+                    │  FastAPI + gunicorn   │  ← imagem ECR
+                    │  1 worker / 1024 CPU  │
+                    │  2048 MB / timeout120s│
                     └───────────┬───────────┘
-                                │ InvokeEndpoint
+                                │ carrega modelo na inicialização
                     ┌───────────▼───────────┐
-                    │  SageMaker Endpoint   │  ← ml.t2.medium
-                    │  TF/Keras LSTM        │
-                    │  + MinMaxScaler       │
-                    └───────────┬───────────┘
-                                │ DataCapture
-              ┌─────────────────▼──────────────────────┐
-              │  S3 (datacapture)  →  Model Monitor    │
-              │  S3 (monitor)      ←  baseline         │
-              └─────────────────┬──────────────────────┘
-                                │
-                    ┌───────────▼───────────┐
+                    │  S3 (data bucket)     │
+                    │  models/{version}/    │
+                    │  model.keras          │
+                    │  scaler.joblib        │
+                    └───────────────────────┘
+
+  Treino local ──► S3 ──► ml-pipeline.yml atualiza MODEL_VERSION ──► cd-infra.yml redeploya ECS
+
+                    ┌───────────────────────┐
                     │  CloudWatch           │
                     │  Dashboard + Alarmes  │──► SNS → e-mail
                     └───────────────────────┘
 ```
 
-> Decisões de arquitetura detalhadas em [`docs/arquitetura.md`](docs/arquitetura.md).
+**Fluxo de versão do modelo:**
+
+1. `ml-pipeline.yml` treina localmente e faz upload para `s3://{DATA_BUCKET}/models/{version}/`
+2. Atualiza a GitHub Variable `MODEL_VERSION` via `gh variable set`
+3. Dispara `cd-infra.yml` que roda Terraform com `TF_VAR_model_version={version}`
+4. Terraform atualiza o task definition do ECS com a nova env var `MODEL_VERSION`
+5. ECS reinicia e carrega o novo modelo do S3 no startup
 
 ---
 
@@ -76,25 +79,25 @@ Liveness check.
 
 ### `GET /api/v1/health/model`
 
-Readiness — consulta status do SageMaker Endpoint.
+Readiness — verifica se o modelo foi carregado com sucesso.
 
 ```json
 {
-  "status": "InService"
+  "status": "Loaded"
 }
 ```
 
 ### `POST /api/v1/predict`
 
-Coleta histórico de preços via yfinance, monta janela de 60 dias e invoca o endpoint LSTM.
+Coleta histórico de preços via yfinance, monta janela de 60 dias e aplica o modelo LSTM.
 
 **Request:**
 
 ```json
 {
   "ticker": "PETR4.SA",
-  "start_date": "2023-01-01",
-  "end_date": "2024-01-01"
+  "start_date": "2024-01-01",
+  "end_date": "2026-05-16"
 }
 ```
 
@@ -105,18 +108,21 @@ Coleta histórico de preços via yfinance, monta janela de 60 dias e invoca o en
   "ticker": "PETR4.SA",
   "predicted_close": 38.74,
   "prediction_date": "2024-01-02",
-  "model_version": "challenge-4-lstm-models/1"
+  "model_version": "v1"
 }
 ```
 
 **Erros:**
-| Status | Situação |
-|--------|----------|
-| 422 | Ticker vazio, datas inválidas ou `end_date ≤ start_date` |
-| 404 | Ticker não encontrado no yfinance |
-| 422 | Histórico insuficiente para a janela de 60 dias |
-| 503 | SageMaker Endpoint fora de serviço |
-| 500 | Falha na inferência |
+
+| Status | Situação                                                 |
+|--------|----------------------------------------------------------|
+| 422    | Ticker vazio, datas inválidas ou `end_date ≤ start_date` |
+| 404    | Ticker não encontrado no yfinance                        |
+| 422    | Histórico insuficiente para a janela de 60 dias          |
+| 503    | Modelo não disponível (falha no carregamento)            |
+| 500    | Falha na inferência                                      |
+
+**Swagger UI:** `http://{ALB_DNS}/docs`
 
 ---
 
@@ -137,7 +143,7 @@ Coleta histórico de preços via yfinance, monta janela de 60 dias e invoca o en
 
 ```bash
 # 1. Clonar o repositório
-git clone https://github.com/<org>/challenge-4-deeplearning-ia.git
+git clone https://github.com/Pos-Tech-Fiap-ML-Engineering/challenge-4-deeplearning-ia.git
 cd challenge-4-deeplearning-ia
 
 # 2. Instalar dependências de desenvolvimento
@@ -150,40 +156,94 @@ poetry run poe test_unit
 poetry run poe test_integration
 ```
 
-Para trabalhar também com o modelo LSTM ou a SageMaker Pipeline:
+Para trabalhar com o modelo LSTM localmente:
 
 ```bash
-# Inclui TensorFlow, scikit-learn, yfinance, sagemaker SDK
-poetry install --with dev,ml,pipeline
+# Inclui TensorFlow, scikit-learn, yfinance, joblib
+poetry install --with dev,ml
 ```
+
+### Rodar a API localmente (PyCharm/IDE)
+
+Configure o run configuration com:
+
+- **Script:** `src/api/Main.py`
+- **Working directory:** raiz do projeto
+- **Environment variables:**
+  ```
+  MODEL_BACKEND=local
+  MODEL_VERSION=v1
+  PYTHONPATH=src
+  ```
+
+O modelo deve existir em `models/v1/model.keras` e `models/v1/scaler.joblib`.  
+Acesse: `http://localhost:8080/docs`
 
 ### Tasks disponíveis (`poe`)
 
-| Task                   | Descrição                                       |
-|------------------------|-------------------------------------------------|
-| `poe fmt`              | Formata com Black                               |
-| `poe lint`             | Ruff (linting)                                  |
-| `poe typecheck`        | mypy                                            |
-| `poe audit`            | pip-audit + deptry                              |
-| `poe test_unit`        | Testes unitários com coverage (fail_under=100)  |
-| `poe test_integration` | Testes de integração (FastAPI + mocks)          |
-| `poe ml_pipeline_run`  | Dispara a SageMaker Pipeline                    |
-| `poe ml_deploy_model`  | Aprova pacote no Registry e atualiza o Endpoint |
-| `poe ml_baseline`      | Gera baseline do Model Monitor                  |
+| Task                   | Descrição                                                 |
+|------------------------|-----------------------------------------------------------|
+| `poe fmt`              | Formata com Black                                         |
+| `poe lint`             | Ruff (linting)                                            |
+| `poe typecheck`        | mypy strict                                               |
+| `poe audit`            | pip-audit + deptry                                        |
+| `poe test_unit`        | 172 testes unitários com coverage (fail_under=100)        |
+| `poe test_integration` | 5 testes de integração (FastAPI + mocks)                  |
+| `poe ml_local_run`     | Treina localmente: preprocess → train → evaluate → upload |
 
-### Script dispatcher (`./script.sh`)
+---
+
+## Executando testes
 
 ```bash
-./script.sh help              # lista todos os alvos
-./script.sh ci:all            # CI completo local (lint + typecheck + testes)
-./script.sh infra:init        # terraform init
-./script.sh infra:plan        # terraform plan
-./script.sh infra:apply       # terraform apply
-./script.sh infra:destroy     # terraform destroy (use após gravar vídeo)
-./script.sh ml:pipeline:run   # dispara a pipeline de treino
-./script.sh ml:deploy         # aprova + atualiza endpoint
-./script.sh ml:baseline       # gera baseline do Model Monitor
+poetry run poe test_unit
+
+poetry run poe test_integration
 ```
+
+---
+
+## Treinando o modelo
+
+O treinamento roda **localmente** e publica os artefatos no S3.
+
+```bash
+# Instalar dependências de ML
+poetry install --with ml
+
+# Configurar credenciais AWS
+export AWS_PROFILE=challenge-4-deeplearning-ia   # Linux/macOS
+# $env:AWS_PROFILE = "challenge-4-deeplearning-ia"  # Windows PowerShell
+
+# Treinar e publicar
+poetry run poe ml_local_run -- \
+  --version v1 \
+  --ticker PETR4.SA \
+  --start 2015-01-01 \
+  --end 2024-12-31 \
+  --epochs 50 \
+  --bucket <DATA_BUCKET_NAME> \
+  --upload
+```
+
+O script executa sequencialmente:
+
+1. **Preprocessing** — yfinance → normalização → janelas de 60 dias → split train/val/test
+2. **Training** — LSTM Keras → `models/v1/model.keras` + `models/v1/scaler.joblib`
+3. **Evaluation** — MAE, RMSE, MAPE → `models/v1/evaluation.json`
+4. **Upload** → `s3://{DATA_BUCKET}/models/v1/`
+
+Após o upload, force um novo deploy do ECS:
+
+```bash
+aws ecs update-service \
+  --cluster <ECS_CLUSTER> \
+  --service <ECS_SERVICE> \
+  --force-new-deployment \
+  --no-cli-pager
+```
+
+Ou use o **workflow `ml-pipeline.yml`** no GitHub Actions — ele faz tudo automaticamente.
 
 ---
 
@@ -192,12 +252,10 @@ poetry install --with dev,ml,pipeline
 ### 1. Criar o bucket de estado do Terraform (uma vez)
 
 ```bash
-aws s3api create-bucket \
-  --bucket <seu-bucket-tfstate> \
-  --region us-east-1
+TF_STATE_BUCKET="challenge-4-deeplearning-ia-tfstate-$(aws sts get-caller-identity --query Account --output text)"
 
-aws s3api put-bucket-versioning \
-  --bucket <seu-bucket-tfstate> \
+aws s3api create-bucket --bucket "$TF_STATE_BUCKET" --region us-east-1
+aws s3api put-bucket-versioning --bucket "$TF_STATE_BUCKET" \
   --versioning-configuration Status=Enabled
 ```
 
@@ -207,163 +265,104 @@ aws s3api put-bucket-versioning \
 cd infra/terraform/aws
 
 terraform init \
-  -backend-config="bucket=<seu-bucket-tfstate>" \
+  -backend-config="bucket=${TF_STATE_BUCKET}" \
   -backend-config="key=challenge-4-deeplearning-ia/terraform.tfstate" \
   -backend-config="region=us-east-1"
 
-terraform plan \
-  -var="github_org=<sua-org>" \
+terraform apply \
+  -var="aws_region=us-east-1" \
+  -var="github_org=Pos-Tech-Fiap-ML-Engineering" \
   -var="github_repo=challenge-4-deeplearning-ia" \
-  -var="alarm_email=<seu-email>"
-
-terraform apply -auto-approve \
-  -var="github_org=<sua-org>" \
-  -var="github_repo=challenge-4-deeplearning-ia" \
-  -var="alarm_email=<seu-email>"
+  -var="model_version=v1" \
+  -var="alarm_email=<seu-email>" \
+  -auto-approve
 ```
 
 ### 3. Capturar os outputs
 
 ```bash
-terraform output -json
+terraform output -raw alb_dns_name        # URL pública da API
+terraform output -raw ecr_repository_url  # GitHub Variable ECR_REPOSITORY_URL
+terraform output -raw ecs_cluster_name    # GitHub Variable ECS_CLUSTER
+terraform output -raw ecs_service_name    # GitHub Variable ECS_SERVICE
+terraform output -raw github_oidc_role_arn # GitHub Secret OIDC_ROLE_ARN
+terraform output -raw data_bucket_name    # GitHub Variable DATA_BUCKET_NAME
 ```
 
-Os outputs relevantes:
+### Recursos provisionados
 
-| Output                     | Uso                                       |
-|----------------------------|-------------------------------------------|
-| `alb_dns_name`             | URL pública da API                        |
-| `ecr_repository_url`       | Tag das imagens Docker                    |
-| `ecs_cluster_name`         | GitHub Variable `ECS_CLUSTER`             |
-| `ecs_service_name`         | GitHub Variable `ECS_SERVICE`             |
-| `github_oidc_role_arn`     | GitHub Secret `OIDC_ROLE_ARN`             |
-| `sagemaker_role_arn`       | GitHub Secret `SAGEMAKER_ROLE_ARN`        |
-| `sagemaker_endpoint_name`  | GitHub Variable `SAGEMAKER_ENDPOINT_NAME` |
-| `artifacts_bucket_name`    | GitHub Variable `S3_ARTIFACTS_BUCKET`     |
-| `model_package_group_name` | GitHub Variable `MODEL_PACKAGE_GROUP`     |
-
----
-
-## Treinando o modelo (SageMaker Pipeline)
-
-```bash
-# Requer: AWS credentials + poetry install --with pipeline
-export SAGEMAKER_ROLE_ARN=$(cd infra/terraform/aws && terraform output -raw sagemaker_role_arn)
-export S3_ARTIFACTS_BUCKET=$(cd infra/terraform/aws && terraform output -raw artifacts_bucket_name)
-export MODEL_PACKAGE_GROUP=$(cd infra/terraform/aws && terraform output -raw model_package_group_name)
-export AWS_REGION=us-east-1
-
-poetry run poe ml_pipeline_run
-```
-
-A pipeline executa 5 etapas no SageMaker:
-
-1. **Preprocess** — coleta dados do yfinance, normaliza e monta janelas de 60 dias
-2. **TrainLSTM** — treina o modelo Keras, salva `model.keras` + `scaler.joblib`
-3. **Evaluate** — calcula MAE, RMSE e MAPE no conjunto de teste
-4. **CheckMetrics** — bloqueia o registro se MAPE > threshold
-5. **RegisterModel** — registra o pacote no Model Registry com status `PendingManualApproval`
-
----
-
-## Deploy do modelo no endpoint
-
-```bash
-export SAGEMAKER_ENDPOINT_NAME=$(cd infra/terraform/aws && terraform output -raw sagemaker_endpoint_name)
-export MODEL_PACKAGE_GROUP=challenge-4-lstm-models
-
-# Aprova o último pacote e cria/atualiza o endpoint
-poetry run poe ml_deploy_model
-```
-
-Após o primeiro deploy, re-provisione o Terraform com `create_endpoint=true` para o Terraform
-passar a gerenciar o endpoint:
-
-```bash
-terraform apply -auto-approve -var="create_endpoint=true"
-```
-
----
-
-## Baseline do Model Monitor
-
-```bash
-export SAGEMAKER_ROLE_ARN=<arn>
-export BASELINE_DATA_URI=s3://<artifacts-bucket>/preprocess/train.csv
-export MONITOR_OUTPUT_URI=s3://<monitor-bucket>/baseline
-export AWS_REGION=us-east-1
-
-poetry run poe ml_baseline
-```
-
-Após o baseline, habilite o `MonitoringSchedule`:
-
-```bash
-terraform apply -auto-approve -var="create_monitoring_schedule=true"
-```
+| Recurso     | Configuração                                  |
+|-------------|-----------------------------------------------|
+| ECS Fargate | 1024 CPU / 2048 MB / 1 task                   |
+| ALB         | HTTP 80 → ECS 8080                            |
+| ECR         | Repositório da imagem da API                  |
+| S3 (data)   | Modelos treinados + dados                     |
+| VPC         | Subnets públicas, sem NAT Gateway             |
+| IAM         | Role OIDC para GitHub Actions + task role ECS |
+| CloudWatch  | Dashboard + alarmes + SNS                     |
 
 ---
 
 ## GitHub Actions — Configuração
-
-Após o `terraform apply`, configure no repositório GitHub:
 
 ### Secrets
 
 | Nome                 | Valor                                        |
 |----------------------|----------------------------------------------|
 | `OIDC_ROLE_ARN`      | `terraform output -raw github_oidc_role_arn` |
-| `SAGEMAKER_ROLE_ARN` | `terraform output -raw sagemaker_role_arn`   |
 | `TF_BACKEND_BUCKET`  | nome do bucket de estado do Terraform        |
-| `TF_VAR_ALARM_EMAIL` | e-mail para alarmes CloudWatch               |
+| `TF_VAR_ALARM_EMAIL` | seu e-mail para alarmes CloudWatch           |
 
 ### Variables
 
-| Nome                      | Valor                                            |
-|---------------------------|--------------------------------------------------|
-| `AWS_REGION`              | `us-east-1`                                      |
-| `ECR_REPOSITORY_URL`      | `terraform output -raw ecr_repository_url`       |
-| `ECS_CLUSTER`             | `terraform output -raw ecs_cluster_name`         |
-| `ECS_SERVICE`             | `terraform output -raw ecs_service_name`         |
-| `SAGEMAKER_ENDPOINT_NAME` | `terraform output -raw sagemaker_endpoint_name`  |
-| `MODEL_PACKAGE_GROUP`     | `terraform output -raw model_package_group_name` |
-| `S3_ARTIFACTS_BUCKET`     | `terraform output -raw artifacts_bucket_name`    |
+| Nome                 | Valor                                                    |
+|----------------------|----------------------------------------------------------|
+| `AWS_REGION`         | `us-east-1`                                              |
+| `ECR_REPOSITORY_URL` | `terraform output -raw ecr_repository_url`               |
+| `ECS_CLUSTER`        | `terraform output -raw ecs_cluster_name`                 |
+| `ECS_SERVICE`        | `terraform output -raw ecs_service_name`                 |
+| `DATA_BUCKET_NAME`   | `terraform output -raw data_bucket_name`                 |
+| `MODEL_VERSION`      | `v1` (atualizado automaticamente pelo `ml-pipeline.yml`) |
 
 ### Workflows
 
-| Workflow          | Gatilho                    | O que faz                                |
-|-------------------|----------------------------|------------------------------------------|
-| `ci.yml`          | Push / PR                  | lint → typecheck → testes → docker build |
-| `cd-app.yml`      | Push a `main` (`src/**`)   | build ECR → push → ECS force deploy      |
-| `cd-infra.yml`    | Push a `main` (`infra/**`) | terraform plan → apply                   |
-| `ml-pipeline.yml` | Manual / semanal           | SageMaker Pipeline run + deploy opcional |
+| Workflow          | Gatilho                      | O que faz                                                    |
+|-------------------|------------------------------|--------------------------------------------------------------|
+| `ci.yml`          | Push / PR                    | lint → typecheck → 172 testes → docker build                 |
+| `cd-app.yml`      | Push a `main` (`src/**`)     | build ECR → push → ECS force deploy                          |
+| `cd-infra.yml`    | Push a `main` (`infra/**`)   | terraform plan → apply (com `TF_VAR_model_version`)          |
+| `ml-pipeline.yml` | Manual (`workflow_dispatch`) | treino local → S3 → atualiza `MODEL_VERSION` → dispara infra |
 
 ---
 
 ## Monitoramento
 
-- **Dashboard CloudWatch** — `<project>-<env>-dashboard` com métricas do Endpoint, ECS e ALB
-- **Alarmes** — SageMaker 5XX, ECS CPU >80%, ALB p99 >5s → notificação via SNS/e-mail
-- **Model Monitor** — schedule diário (`cron(0 0 ? * * *)`) compara capturas com o baseline; violações aparecem em
-  CloudWatch
+- **Dashboard CloudWatch** — `<project>-<env>-dashboard` com métricas do ECS e ALB
+- **Alarmes** — ECS CPU >80%, ALB p99 >5s, ALB 5XX → notificação via SNS/e-mail
+- **Logs** — CloudWatch Logs `/ecs/<project>-<env>-api` com retenção de 7 dias
+- **Métricas customizadas** — `MetricsMiddleware` publica latência por request no CloudWatch
 
 ---
 
 ## Teardown
 
 ```bash
-# Após gravar o vídeo de demonstração, destruir toda a infra para evitar custos
-./script.sh infra:destroy
-
-# Ou diretamente:
 cd infra/terraform/aws
-terraform destroy -auto-approve \
-  -var="github_org=<sua-org>" \
-  -var="github_repo=challenge-4-deeplearning-ia" \
-  -var="alarm_email=<seu-email>"
-```
 
-> O bucket de tfstate e o ECR precisam estar vazios antes do destroy. Esvaziar manualmente via console ou AWS CLI.
+# Esvaziar S3 e ECR antes
+aws s3 rm "s3://$(terraform output -raw data_bucket_name)" --recursive
+
+terraform destroy -auto-approve \
+  -var="aws_region=us-east-1" \
+  -var="github_org=Pos-Tech-Fiap-ML-Engineering" \
+  -var="github_repo=challenge-4-deeplearning-ia" \
+  -var="model_version=v1" \
+  -var="alarm_email=<seu-email>"
+
+# Apagar bucket de tfstate
+aws s3 rm "s3://${TF_STATE_BUCKET}" --recursive
+aws s3api delete-bucket --bucket "$TF_STATE_BUCKET"
+```
 
 ---
 
@@ -373,26 +372,70 @@ terraform destroy -auto-approve \
 challenge-4-deeplearning-ia/
 ├── src/
 │   ├── domain/              # Entidades ricas: Ticker, DateRange, StockPriceSeries, PricePrediction
-│   ├── services/            # StockPredictionService — orquestra yfinance + SageMaker
-│   ├── integrations/        # YFinanceClient, SageMakerEndpointClient
+│   ├── services/            # StockPredictionService — orquestra yfinance + ModelClient
+│   ├── integrations/        # YFinanceClient, ModelClient (carrega do disco ou S3)
 │   ├── api/                 # FastAPI: routes, schemas, errors, MetricsMiddleware, Main
-│   ├── ml/                  # Scripts SageMaker: preprocess, train, evaluate, inference, pipeline
-│   ├── scripts/             # run_pipeline, deploy_model, create_baseline
-│   ├── shared/              # errors.py (hierarquia de exceções), logging.py
-│   ├── settings.py          # pydantic-settings (env vars)
-│   └── AppBuilder.py        # DI factory com lazy init + override_instances() para testes
+│   ├── ml/                  # preprocess, model, train, evaluate, inference, hyperparameters
+│   ├── scripts/             # run_local_pipeline — treino local + upload S3
+│   ├── shared/              # errors.py (hierarquia de exceções), logging.py, protocols.py
+│   ├── settings.py          # pydantic-settings (MODEL_VERSION, MODEL_BACKEND, MODEL_BUCKET...)
+│   └── AppBuilder.py        # DI factory com lazy init + lifespan pre-warm + override para testes
 ├── tests/
-│   ├── unit/                # 193 testes, 100% cobertura de branches
-│   ├── integration/         # 5 testes end-to-end com mocks via ASGITransport
+│   ├── unit/                # 172 testes, 100% cobertura de branches
+│   ├── integration/         # 5 testes end-to-end com modelo mockado
 │   └── assets/              # Fakers e mocks reutilizáveis
 ├── infra/
-│   ├── dockerfile/          # Imagem multi-stage — Poetry → runtime sem TensorFlow
-│   └── terraform/aws/       # Root module + módulos: vpc, ecs, ecr, s3, sagemaker, monitoring, iam
+│   ├── dockerfile/          # Imagem multi-stage — gunicorn 1 worker / 120s timeout
+│   └── terraform/aws/       # Root module + módulos: vpc, ecs, ecr, s3, monitoring, iam
+├── models/                  # Artefatos locais (gitignored) — models/v1/model.keras etc.
 ├── docs/
-│   ├── PLANO_EXECUCAO.md    # Plano detalhado das 8 fases
-│   ├── arquitetura.md       # Decisões de arquitetura
-│   └── roteiro-video.md     # Roteiro da demonstração em vídeo
+│   ├── guia-implantacao.md  # Guia completo do zero ao ar
+│   ├── roteiro-video.md     # Roteiro da demonstração em vídeo
+│   └── PLANO_EXECUCAO.md    # Plano detalhado das fases de desenvolvimento
 ├── .github/workflows/       # ci.yml, cd-app.yml, cd-infra.yml, ml-pipeline.yml
 ├── pyproject.toml           # Poetry + poe tasks + mypy + ruff + pytest + coverage
 └── script.sh                # Dispatcher de comandos locais
 ```
+
+---
+
+## Futuras Melhorias
+
+### 1. Plataforma MLOps com Amazon SageMaker
+
+Substituir o treinamento local pelo **SageMaker Pipelines**, adicionando etapas declarativas de pré-processamento,
+treinamento, avaliação e registro de modelo. O **SageMaker Model Registry** centralizaria o versionamento, aprovação (
+manual ou automatizada) e promoção entre ambientes (staging → production). O **SageMaker Model Monitor** detectaria data
+drift e degradação de performance em produção, disparando alertas e retreinamentos automáticos via EventBridge.
+
+### 2. Enriquecimento de Features — Notícias e Sentimento de Mercado
+
+Integrar fontes de dados não-estruturados como feeds de notícias financeiras (Reuters, Bloomberg), redes sociais (
+Twitter/X) e relatórios de analistas. Aplicar modelos de NLP (FinBERT, GPT) para extrair scores de sentimento por ticker
+e utilizá-los como features adicionais na janela de entrada do LSTM — correlacionando eventos de mercado com movimentos
+de preço.
+
+### 3. Enriquecimento de Features — Dados Fundamentalistas
+
+Incorporar indicadores de balanço patrimonial e demonstrativo de resultados (P/L, EV/EBITDA, ROE, dívida líquida,
+crescimento de receita) obtidos via APIs como Fundamentus ou Economatica. Combinar análise técnica (RSI, MACD, Bollinger
+Bands, volume ponderado) com análise fundamentalista para reduzir previsões contrárias a fundamentos da empresa.
+
+### 4. Rastreamento de Experimentos com MLflow
+
+Instrumentar o pipeline de treinamento com **MLflow Tracking** para registrar automaticamente hiperparâmetros,
+métricas (MAE, RMSE, MAPE) e artefatos de cada run. Isso permitiria comparar experimentos sistematicamente, reproduzir
+resultados e promover apenas modelos que superem a baseline de produção — substituindo a decisão manual de versão.
+
+### 5. Previsão Multi-Step e Intervalo de Confiança
+
+Expandir o modelo para prever **N dias à frente** (não apenas o próximo fechamento), retornando junto à previsão um
+intervalo de confiança estimado via Monte Carlo Dropout ou Conformal Prediction. Isso tornaria a API mais útil para
+tomada de decisão, expondo o grau de incerteza da previsão em vez de um único valor pontual.
+
+### 6. Retreinamento Contínuo e Detecção de Drift
+
+Implementar um pipeline de retreinamento automático disparado por: (a) agendamento periódico (semanal/mensal), (b)
+degradação de métricas monitoradas em produção via CloudWatch, ou (c) detecção de data drift nas features de entrada. O
+modelo retreinado passaria por gate de qualidade antes de ser promovido, garantindo que a versão em produção nunca seja
+substituída por uma versão pior.

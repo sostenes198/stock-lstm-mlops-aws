@@ -21,9 +21,9 @@ class InsufficientHistoryError(DomainError):
     """Raised when available history is shorter than the required lookback window."""
 
 
-class EndpointUnavailableError(AppError):
-    """Raised when the SageMaker endpoint is not in service."""
+class ModelUnavailableError(AppError):
+    """Raised when the model cannot be loaded."""
 
 
 class PredictionError(AppError):
-    """Raised when the SageMaker endpoint returns an unexpected response."""
+    """Raised when the model returns an unexpected response."""

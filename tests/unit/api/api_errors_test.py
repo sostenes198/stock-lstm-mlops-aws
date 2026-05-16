@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -8,8 +7,8 @@ from api.errors import register_handlers
 from shared.errors import (
     AppError,
     DomainError,
-    EndpointUnavailableError,
     InsufficientHistoryError,
+    ModelUnavailableError,
     PredictionError,
     TickerNotFoundError,
     ValidationError,
@@ -42,8 +41,8 @@ class TestErrorHandlers:
         client = TestClient(_make_app(ValidationError("bad input")), raise_server_exceptions=False)
         assert client.get("/boom").status_code == 422
 
-    def test_endpoint_unavailable_returns_503(self) -> None:
-        client = TestClient(_make_app(EndpointUnavailableError("down")), raise_server_exceptions=False)
+    def test_model_unavailable_returns_503(self) -> None:
+        client = TestClient(_make_app(ModelUnavailableError("model not loaded")), raise_server_exceptions=False)
         assert client.get("/boom").status_code == 503
 
     def test_prediction_error_returns_500(self) -> None:

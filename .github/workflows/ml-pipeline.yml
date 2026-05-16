@@ -3,20 +3,34 @@ name: ML Pipeline
 on:
   workflow_dispatch:
     inputs:
-      deploy_model:
-        description: "Approve and deploy the latest model package after the pipeline"
-        type: boolean
-        default: false
-  schedule:
-    - cron: "0 6 * * 1"   # weekly — Monday 06:00 UTC
+      version:
+        description: "Model version (e.g. v3). Leave empty to auto-increment from current MODEL_VERSION."
+        type: string
+        default: ""
+      ticker:
+        description: "Ticker to train on"
+        type: string
+        default: "PETR4.SA"
+      start_date:
+        description: "Training start date"
+        type: string
+        default: "2024-01-01"
+      end_date:
+        description: "Training end date"
+        type: string
+        default: "2026-05-15"
+      epochs:
+        description: "Number of epochs"
+        type: string
+        default: "50"
 
 concurrency:
   group: ml-pipeline
   cancel-in-progress: false
 
 jobs:
-  run-pipeline:
-    name: SageMaker Pipeline Run
+  train-and-upload:
+    name: Train locally → upload to S3 → redeploy
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -25,16 +39,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Resolve model version
+        id: version
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            echo "value=${{ inputs.version }}" >> $GITHUB_OUTPUT
+          else
+            current="${{ vars.MODEL_VERSION }}"
+            num="${current#v}"
+            echo "value=v$((num + 1))" >> $GITHUB_OUTPUT
+          fi
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Install Poetry
-        run: pipx install "poetry==1.8.3"
+        run: pipx install "poetry==2.3.2"
 
-      # pipeline group brings the SageMaker SDK; main group brings boto3
-      - name: Install dependencies
-        run: poetry install --with pipeline
+      - name: Install dependencies (main + ml groups)
+        run: poetry install --with ml
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
@@ -42,20 +66,25 @@ jobs:
           role-to-assume: ${{ secrets.OIDC_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: Run SageMaker Pipeline
-        run: poetry run poe ml_pipeline_run
+      - name: Train + evaluate + upload model to S3
+        run: |
+          poetry run poe ml_local_run -- \
+            --version "${{ steps.version.outputs.value }}" \
+            --ticker "${{ inputs.ticker }}" \
+            --start "${{ inputs.start_date }}" \
+            --end "${{ inputs.end_date }}" \
+            --epochs "${{ inputs.epochs }}" \
+            --bucket "${{ vars.DATA_BUCKET_NAME }}" \
+            --upload
         env:
-          AWS_REGION: ${{ vars.AWS_REGION }}
-          SAGEMAKER_ROLE_ARN: ${{ secrets.SAGEMAKER_ROLE_ARN }}
-          MODEL_PACKAGE_GROUP: ${{ vars.MODEL_PACKAGE_GROUP }}
-          SAGEMAKER_ENDPOINT_NAME: ${{ vars.SAGEMAKER_ENDPOINT_NAME }}
-          S3_ARTIFACTS_BUCKET: ${{ vars.S3_ARTIFACTS_BUCKET }}
+          PYTHONPATH: src
 
-      - name: Approve and deploy model
-        if: ${{ inputs.deploy_model }}
-        run: poetry run poe ml_deploy_model
+      - name: Update MODEL_VERSION in GitHub repository variables
         env:
-          AWS_REGION: ${{ vars.AWS_REGION }}
-          SAGEMAKER_ROLE_ARN: ${{ secrets.SAGEMAKER_ROLE_ARN }}
-          MODEL_PACKAGE_GROUP: ${{ vars.MODEL_PACKAGE_GROUP }}
-          SAGEMAKER_ENDPOINT_NAME: ${{ vars.SAGEMAKER_ENDPOINT_NAME }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: gh variable set MODEL_VERSION --body "${{ steps.version.outputs.value }}"
+
+      - name: Trigger CD — Infra to update ECS task definition and redeploy
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: gh workflow run cd-infra.yml --ref main
