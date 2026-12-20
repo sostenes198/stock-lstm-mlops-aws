@@ -144,8 +144,8 @@ echo "Bucket de estado criado: $TF_STATE_BUCKET"
 ### D.1 — Clonar e instalar dependências
 
 ```bash
-git clone https://github.com/Pos-Tech-Fiap-ML-Engineering/challenge-4-deeplearning-ia.git
-cd challenge-4-deeplearning-ia
+git clone https://github.com/sostenes198/stock-lstm-mlops-aws.git
+cd stock-lstm-mlops-aws
 
 # Instalar dependências de dev (lint, testes)
 poetry install --with dev
@@ -177,8 +177,8 @@ terraform init \
 ```bash
 terraform apply \
   -var="aws_region=us-east-1" \
-  -var="github_org=Pos-Tech-Fiap-ML-Engineering" \
-  -var="github_repo=challenge-4-deeplearning-ia" \
+  -var="github_org=sostenes198" \
+  -var="github_repo=stock-lstm-mlops-aws" \
   -var="model_version=v1" \
   -var="alarm_email=sostenes198br@hotmail.com" \
   -auto-approve
@@ -447,8 +447,8 @@ cd infra/terraform/aws
 
 terraform destroy -auto-approve \
   -var="aws_region=us-east-1" \
-  -var="github_org=Pos-Tech-Fiap-ML-Engineering" \
-  -var="github_repo=challenge-4-deeplearning-ia" \
+  -var="github_org=sostenes198" \
+  -var="github_repo=stock-lstm-mlops-aws" \
   -var="model_version=v1" \
   -var="alarm_email=sostenes198br@hotmail.com"
 
@@ -497,8 +497,8 @@ cd infra/terraform/aws
 
 terraform destroy -auto-approve \
   -var="aws_region=us-east-1" \
-  -var="github_org=Pos-Tech-Fiap-ML-Engineering" \
-  -var="github_repo=challenge-4-deeplearning-ia" \
+  -var="github_org=sostenes198" \
+  -var="github_repo=stock-lstm-mlops-aws" \
   -var="model_version=v1" \
   -var="alarm_email=sostenes198br@hotmail.com"
 
