@@ -23,6 +23,7 @@ package-mode = false
 pandas = ">=2.2,<3.0"
 numpy = ">=1.26,<2.0"
 yfinance = ">=0.2.40,<0.3.0"
+matplotlib = ">=3.9,<4.0"
 
 [tool.poetry.group.dev.dependencies]
 mypy = "1.18.1"
