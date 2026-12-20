@@ -353,3 +353,9 @@ stock-lstm-mlops-aws/
 4. **Multi-step forecasts with prediction intervals** (Monte Carlo dropout or conformal prediction).
 5. **Alternative signals:** news sentiment (FinBERT) and fundamentals.
 6. **Continuous retraining** triggered by schedule, metric degradation or data drift, behind a quality gate.
+
+---
+
+## License
+
+[MIT](LICENSE)

@@ -357,3 +357,9 @@ stock-lstm-mlops-aws/
 4. **Previsões multi-step com intervalos de confiança** (Monte Carlo dropout ou conformal prediction).
 5. **Sinais alternativos:** sentimento de notícias (FinBERT) e dados fundamentalistas.
 6. **Retreinamento contínuo** disparado por agenda, degradação de métricas ou data drift, com gate de qualidade.
+
+---
+
+## Licença
+
+[MIT](LICENSE)
