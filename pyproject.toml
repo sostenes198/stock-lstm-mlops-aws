@@ -1,5 +1,5 @@
 [project]
-name = "challenge-4-deeplearning-ia"
+name = "stock-lstm-mlops-aws"
 version = "0.1.0"
 description = "LSTM stock price prediction — MLOps on AWS"
 authors = [{ name = "Sóstenes Souza", email = "sostenes198br@hotmail.com" }]
