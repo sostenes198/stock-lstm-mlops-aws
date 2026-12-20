@@ -13,6 +13,7 @@ dependencies = [
     "tensorflow-cpu (>=2.16,<2.18)",
     "scikit-learn (>=1.5,<2.0)",
     "joblib (>=1.4,<2.0)",
+    "uvicorn (==0.32.0)",
 ]
 
 [tool.poetry]
