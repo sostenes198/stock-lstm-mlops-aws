@@ -1,5 +1,7 @@
 [English](README.md) | **Português (Brasil)**
 
+<img src="docs/assets/banner.png" alt="Previsão de ações na AWS. Do treino até o serviço." width="100%">
+
 # Previsão de Preço de Ações com LSTM — MLOps Ponta a Ponta na AWS
 
 [![CI](https://github.com/sostenes198/stock-lstm-mlops-aws/actions/workflows/ci.yml/badge.svg)](https://github.com/sostenes198/stock-lstm-mlops-aws/actions/workflows/ci.yml)

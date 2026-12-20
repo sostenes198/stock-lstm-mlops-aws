@@ -1,5 +1,7 @@
 **English** | [Português (Brasil)](README.pt-BR.md)
 
+<img src="docs/assets/banner.png" alt="Stock forecast on AWS. Next-day price, from training to a service." width="100%">
+
 # Stock Price Forecasting with LSTM — End-to-End MLOps on AWS
 
 [![CI](https://github.com/sostenes198/stock-lstm-mlops-aws/actions/workflows/ci.yml/badge.svg)](https://github.com/sostenes198/stock-lstm-mlops-aws/actions/workflows/ci.yml)
