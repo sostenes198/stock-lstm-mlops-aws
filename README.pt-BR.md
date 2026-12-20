@@ -1,6 +1,6 @@
 [English](README.md) | **Português (Brasil)**
 
-<img src="docs/assets/banner.png" alt="Previsão de ações na AWS. Do treino até o serviço." width="100%">
+<img src="docs/assets/banner.pt-BR.png" alt="Previsão de ações na AWS. LSTM, FastAPI e Terraform. O modelo não vence a linha de base ingênua." width="100%">
 
 # Previsão de Preço de Ações com LSTM — MLOps Ponta a Ponta na AWS
 

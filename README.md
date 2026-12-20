@@ -1,6 +1,6 @@
 **English** | [Português (Brasil)](README.pt-BR.md)
 
-<img src="docs/assets/banner.png" alt="Stock forecast on AWS. Next-day price, from training to a service." width="100%">
+<img src="docs/assets/banner.png" alt="Stock forecast on AWS. LSTM, FastAPI and Terraform. The model does not beat a naive baseline." width="100%">
 
 # Stock Price Forecasting with LSTM — End-to-End MLOps on AWS
 
