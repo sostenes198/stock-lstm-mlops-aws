@@ -28,6 +28,10 @@ refinado desde então.
 A API rodando localmente com o modelo de exemplo versionado (vídeo em qualidade total:
 [`docs/assets/demo.mp4`](docs/assets/demo.mp4)).
 
+> A stack na AWS não fica no ar, para evitar custo. Ela foi provisionada com Terraform e implantada pelos
+> workflows descritos abaixo; a demo mostra a API com o modelo de exemplo versionado. Os deploys automáticos ficam
+> desligados até a variável de repositório `DEPLOY_ENABLED` ser definida como `true` (veja [CI/CD](#cicd)).
+
 ---
 
 ## Sumário
@@ -282,13 +286,14 @@ terraform output -raw data_bucket_name      # variável do GitHub DATA_BUCKET_NA
 ## CI/CD
 
 **Secrets:** `OIDC_ROLE_ARN`, `TF_BACKEND_BUCKET`, `TF_VAR_ALARM_EMAIL`.
-**Variables:** `AWS_REGION`, `ECR_REPOSITORY_URL`, `ECS_CLUSTER`, `ECS_SERVICE`, `DATA_BUCKET_NAME`, `MODEL_VERSION`.
+**Variables:** `AWS_REGION`, `ECR_REPOSITORY_URL`, `ECS_CLUSTER`, `ECS_SERVICE`, `DATA_BUCKET_NAME`, `MODEL_VERSION`,
+e `DEPLOY_ENABLED` (`true` liga as execuções automáticas de `cd-app` e `cd-infra`; sem ela, elas são puladas e só execuções manuais fazem deploy).
 
 | Workflow          | Gatilho                      | O que faz                                                          |
 |-------------------|------------------------------|--------------------------------------------------------------------|
 | `ci.yml`          | Push / PR                    | lint -> type-check -> testes unitários e de integração -> docker build |
-| `cd-app.yml`      | Push na `main` (`src/**`)    | build -> push no ECR -> deploy forçado no ECS                      |
-| `cd-infra.yml`    | Push na `main` (`infra/**`)  | `terraform plan` -> `apply` (com `TF_VAR_model_version`)           |
+| `cd-app.yml`      | Depois do CI na `main`, se `DEPLOY_ENABLED` | build -> push no ECR -> deploy forçado no ECS                      |
+| `cd-infra.yml`    | Push na `main` (`infra/**`), se `DEPLOY_ENABLED` | `terraform plan` -> `apply` (com `TF_VAR_model_version`)           |
 | `ml-pipeline.yml` | Manual (`workflow_dispatch`) | treino -> S3 -> atualiza `MODEL_VERSION` -> dispara o deploy de infra |
 
 ---

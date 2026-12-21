@@ -20,7 +20,9 @@ jobs:
   build-and-deploy:
     name: Build · Push · Deploy
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    # Automatic deploys run only while the AWS stack exists (repository variable DEPLOY_ENABLED=true).
+    # Without it, a manual run (workflow_dispatch) is the only way to deploy.
+    if: ${{ github.event_name == 'workflow_dispatch' || (vars.DEPLOY_ENABLED == 'true' && github.event.workflow_run.conclusion == 'success') }}
 
     steps:
       - uses: actions/checkout@v4

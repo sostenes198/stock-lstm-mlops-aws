@@ -27,6 +27,10 @@ extended and cleaned up since.
 
 The API running locally with the versioned sample model (full-quality video: [docs/assets/demo.mp4](docs/assets/demo.mp4)).
 
+> The AWS stack is not kept running, to avoid cost. It was provisioned with Terraform and deployed by the
+> workflows below; the demo shows the API with the versioned sample model. Automatic deploys are off until the
+> repository variable `DEPLOY_ENABLED` is set to `true` (see [CI/CD](#cicd)).
+
 ---
 
 ## Table of contents
@@ -278,13 +282,14 @@ terraform output -raw data_bucket_name      # GitHub variable DATA_BUCKET_NAME
 ## CI/CD
 
 **Secrets:** `OIDC_ROLE_ARN`, `TF_BACKEND_BUCKET`, `TF_VAR_ALARM_EMAIL`.
-**Variables:** `AWS_REGION`, `ECR_REPOSITORY_URL`, `ECS_CLUSTER`, `ECS_SERVICE`, `DATA_BUCKET_NAME`, `MODEL_VERSION`.
+**Variables:** `AWS_REGION`, `ECR_REPOSITORY_URL`, `ECS_CLUSTER`, `ECS_SERVICE`, `DATA_BUCKET_NAME`, `MODEL_VERSION`,
+and `DEPLOY_ENABLED` (`true` turns on the automatic `cd-app` and `cd-infra` runs; without it they are skipped and only manual runs deploy).
 
 | Workflow          | Trigger                      | What it does                                                    |
 |-------------------|------------------------------|-----------------------------------------------------------------|
 | `ci.yml`          | Push / PR                    | lint -> type-check -> unit + integration tests -> docker build  |
-| `cd-app.yml`      | Push to `main` (`src/**`)    | build -> push to ECR -> ECS force deployment                    |
-| `cd-infra.yml`    | Push to `main` (`infra/**`)  | `terraform plan` -> `apply` (with `TF_VAR_model_version`)       |
+| `cd-app.yml`      | After CI on `main`, if `DEPLOY_ENABLED` | build -> push to ECR -> ECS force deployment                    |
+| `cd-infra.yml`    | Push to `main` (`infra/**`), if `DEPLOY_ENABLED` | `terraform plan` -> `apply` (with `TF_VAR_model_version`)       |
 | `ml-pipeline.yml` | Manual (`workflow_dispatch`) | train -> S3 -> update `MODEL_VERSION` -> dispatch infra deploy  |
 
 ---
