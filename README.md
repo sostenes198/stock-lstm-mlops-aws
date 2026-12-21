@@ -1,6 +1,6 @@
 **English** | [Português (Brasil)](README.pt-BR.md)
 
-<img src="docs/assets/banner.png" alt="Stock forecast on AWS. LSTM, FastAPI and Terraform. The model does not beat a naive baseline." width="100%">
+<img src="docs/assets/banner.png" alt="Stock forecast on AWS. LSTM (Keras), FastAPI, ECS Fargate, Terraform. Next-day PETR4 close with OIDC CI/CD and CloudWatch alarms, evaluated against a naive baseline." width="100%">
 
 # Stock Price Forecasting with LSTM — End-to-End MLOps on AWS
 
