@@ -1,6 +1,6 @@
 [English](README.md) | **Português (Brasil)**
 
-<img src="docs/assets/banner.pt-BR.png" alt="Previsão de ações na AWS. LSTM, FastAPI e Terraform. O modelo não vence a linha de base ingênua." width="100%">
+<img src="docs/assets/banner.pt-BR.png" alt="Previsão de ações na AWS. LSTM (Keras), FastAPI, ECS Fargate, Terraform. Fechamento de PETR4 do dia seguinte, com CI/CD via OIDC e alarmes no CloudWatch, avaliado contra uma linha de base ingênua." width="100%">
 
 # Previsão de Preço de Ações com LSTM — MLOps Ponta a Ponta na AWS
 
